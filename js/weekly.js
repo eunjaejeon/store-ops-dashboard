@@ -373,7 +373,8 @@
     var cat = item.category || '';
     var name = item.name || '';
     var wow = item.qtyPrev ? (item.qtyNow - item.qtyPrev) / Math.abs(item.qtyPrev) : 0;
-    var hot = wow >= 0.15 || item.tier === 'HERO';
+    var incoming = (item.inQty || 0) > 0;
+    var hot = wow >= 0.15 || item.tier === 'HERO' || incoming;
     var risk = item.cover != null && item.cover < 2;
     var heavy = /다운|패딩|푸퍼|코트|무스탕|시어링|파카/.test(name);
     var form, method, why;
@@ -407,6 +408,7 @@
     } else {
       method = '집기'; form = '테이블'; why = '상품 특성상 테이블 집기';
     }
+    if (incoming) why += ' · 당주 입고 ' + MS.num(item.inQty) + '개 전면';
     return { form: form, method: method, why: why };
   };
 
