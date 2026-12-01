@@ -570,3 +570,9 @@ table.data.week.compact td, table.data.week.compact tbody th.rowlab { padding: 6
   .prio-tier { grid-template-columns: 1fr; }
   .insight { flex-direction: column; gap: 6px; }
 }
+
+/* 주간 표 — 좁은 화면에서는 가로 스크롤 */
+table.data.week { min-width: 520px; }
+#zoneWeeklyTable { min-width: 660px; }
+#moversDown { min-width: 620px; }
+#vmDisplay table.data { min-width: 620px; }
