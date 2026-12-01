@@ -1,0 +1,576 @@
+/* =====================================================================
+   매출 · 고객 인사이트 대시보드 UI
+   ===================================================================== */
+(function (global) {
+  'use strict';
+  var MS = global.MS = global.MS || {};
+  var D = MS.Dashboard = {};
+
+  var PALETTE = ['#111111', '#3f3f3c', '#6d6d68', '#95958f', '#bcbcb5', '#d8d8d1', '#1f4fd8', '#d2292b', '#a9690a', '#1d6b46'];
+  var state = { ds: null, a: null, recs: [], charts: {}, dailyMode: 'revenue', topMode: 'qty' };
+
+  function $(id) { return document.getElementById(id); }
+  function el(tag, cls, html) {
+    var e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (html != null) e.innerHTML = html;
+    return e;
+  }
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) {
+      return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c];
+    });
+  }
+
+  function chartReady(canvas, key) {
+    if (!global.Chart) {
+      var wrap = canvas.parentNode;
+      if (!wrap.querySelector('.chart-fallback')) {
+        wrap.appendChild(el('div', 'chart-fallback', '차트 라이브러리를 불러오지 못했습니다.<br>표 데이터는 아래에서 그대로 확인할 수 있습니다.'));
+      }
+      return false;
+    }
+    if (state.charts[key]) { state.charts[key].destroy(); state.charts[key] = null; }
+    return true;
+  }
+
+  function merge(a, b) {
+    Object.keys(b).forEach(function (k) {
+      var bv = b[k], av = a[k];
+      if (bv && typeof bv === 'object' && !Array.isArray(bv) && av && typeof av === 'object' && !Array.isArray(av)) {
+        merge(av, bv);
+      } else {
+        a[k] = bv;
+      }
+    });
+    return a;
+  }
+
+  function baseOpts(extra) {
+    var o = {
+      responsive: true,
+      maintainAspectRatio: false,
+      animation: { duration: 320 },
+      plugins: {
+        legend: { display: false },
+        tooltip: {
+          backgroundColor: '#111', padding: 10, cornerRadius: 8, displayColors: false,
+          titleFont: { size: 11, weight: '600' }, bodyFont: { size: 12 }
+        }
+      },
+      scales: {
+        x: { grid: { display: false }, ticks: { color: '#82827c', font: { size: 10.5 }, maxRotation: 0, autoSkipPadding: 12 }, border: { color: '#e4e4df' } },
+        y: { grid: { color: '#f0f0ec', drawTicks: false }, ticks: { color: '#82827c', font: { size: 10.5 }, padding: 6 }, border: { display: false } }
+      }
+    };
+    return extra ? merge(o, extra) : o;
+  }
+
+  /* ---------------- KPI ---------------- */
+  function renderKpi(a) {
+    var k = a.kpi;
+    var peakHour = a.hourly.reduce(function (m, h) { return h.revenue > m.revenue ? h : m; }, a.hourly[0]);
+    var topDay = a.daily.reduce(function (m, d) { return d.revenue > m.revenue ? d : m; }, a.daily[0]);
+    var cards = [
+      { label: '총 실결제 매출', value: MS.wonShort(k.revenue) + '<small>원</small>', foot: '일평균 ' + MS.wonShort(k.dailyAvg) + '원', dark: true },
+      { label: '판매 수량', value: MS.num(k.qty) + '<small>개</small>', foot: '상품 ' + MS.num(k.styles) + '종' },
+      { label: '영수증 건수', value: MS.num(k.receipts) + '<small>건</small>', foot: '반품률 ' + MS.pct(k.returnRate) },
+      { label: '객단가', value: MS.num(k.atv) + '<small>원</small>', foot: '최고 매출일 ' + (topDay ? MS.labelShort(topDay.date) : '-') },
+      { label: '영수증당 품목', value: k.avgLines.toFixed(2) + '<small>개</small>', foot: '2개 이상 ' + MS.pct(k.multiShare, 0) },
+      { label: '평균 할인율', value: MS.pct(k.discountRate, 1), foot: '정상가 대비' }
+    ];
+    var box = $('kpiGrid');
+    box.innerHTML = '';
+    cards.forEach(function (c) {
+      box.appendChild(el('div', 'kpi' + (c.dark ? ' dark' : ''),
+        '<div class="label">' + c.label + '</div><div class="value">' + c.value + '</div><div class="foot">' + c.foot + '</div>'));
+    });
+  }
+
+  /* ---------------- 일별 ---------------- */
+  function renderDaily() {
+    var c = $('chartDaily');
+    if (!chartReady(c, 'daily')) return;
+    var a = state.a, mode = state.dailyMode;
+    var labels = a.daily.map(function (d) { return MS.labelShort(d.date); });
+    var data = a.daily.map(function (d) { return mode === 'revenue' ? d.revenue : mode === 'receipts' ? d.receipts : d.atv; });
+    var avg = [];
+    var win = 7, sum = 0;
+    for (var i = 0; i < data.length; i++) {
+      sum += data[i];
+      if (i >= win) sum -= data[i - win];
+      avg.push(sum / Math.min(i + 1, win));
+    }
+    var isWon = mode !== 'receipts';
+    var bg = a.daily.map(function (d) { return (d.dow === 0 || d.dow === 6) ? '#111111' : '#c9c9c2'; });
+
+    state.charts.daily = new Chart(c, {
+      data: {
+        labels: labels,
+        datasets: [
+          { type: 'bar', label: '일별', data: data, backgroundColor: bg, borderRadius: 3, maxBarThickness: 26, order: 2 },
+          { type: 'line', label: '7일 평균', data: avg, borderColor: '#d2292b', borderWidth: 1.6, pointRadius: 0, tension: .35, order: 1 }
+        ]
+      },
+      options: baseOpts({
+        scales: {
+          y: {
+            ticks: {
+              callback: function (v) { return isWon ? (v >= 10000 ? Math.round(v / 10000) + '만' : v) : v; },
+              color: '#82827c', font: { size: 10.5 }
+            }
+          }
+        },
+        plugins: {
+          tooltip: {
+            callbacks: {
+              label: function (ctx) {
+                var v = ctx.parsed.y;
+                return (ctx.dataset.label || '') + ' ' + (mode === 'receipts' ? MS.num(v) + '건' : MS.num(v) + '원');
+              }
+            }
+          }
+        }
+      })
+    });
+  }
+
+  /* ---------------- 요일 ---------------- */
+  function renderWeekday() {
+    var c = $('chartWeekday');
+    if (!chartReady(c, 'weekday')) return;
+    var a = state.a;
+    var order = [1, 2, 3, 4, 5, 6, 0];
+    var map = {};
+    a.weekday.forEach(function (w) { map[w.dow] = w; });
+    var labels = order.map(function (d) { return MS.WEEKDAY[d]; });
+    var data = order.map(function (d) { return map[d] ? map[d].avgRevenue : 0; });
+    var colors = order.map(function (d) { return (d === 0 || d === 6) ? '#111111' : '#c9c9c2'; });
+
+    state.charts.weekday = new Chart(c, {
+      type: 'bar',
+      data: { labels: labels, datasets: [{ data: data, backgroundColor: colors, borderRadius: 4, maxBarThickness: 34 }] },
+      options: baseOpts({
+        scales: {
+          y: { ticks: { callback: function (v) { return v ? Math.round(v / 10000) + '만' : 0; } } }
+        },
+        plugins: {
+          tooltip: {
+            callbacks: {
+              label: function (ctx) {
+                var w = map[order[ctx.dataIndex]];
+                return ['일평균 ' + MS.num(ctx.parsed.y) + '원', '월 합계 ' + MS.wonShort(w.revenue) + '원', '객단가 ' + MS.num(w.atv) + '원'];
+              }
+            }
+          }
+        }
+      })
+    });
+  }
+
+  /* ---------------- 시간대 ---------------- */
+  function renderHourly() {
+    var c = $('chartHourly');
+    if (!chartReady(c, 'hourly')) return;
+    var a = state.a;
+    var rows = a.hourly.filter(function (h) { return h.revenue !== 0 || h.hour >= 10 && h.hour <= 23; });
+    var max = Math.max.apply(null, rows.map(function (h) { return h.revenue; }));
+    state.charts.hourly = new Chart(c, {
+      type: 'bar',
+      data: {
+        labels: rows.map(function (h) { return h.hour + '시'; }),
+        datasets: [{
+          data: rows.map(function (h) { return h.revenue; }),
+          backgroundColor: rows.map(function (h) { return h.revenue === max ? '#111111' : '#d5d5ce'; }),
+          borderRadius: 3, maxBarThickness: 28
+        }]
+      },
+      options: baseOpts({
+        scales: { y: { ticks: { callback: function (v) { return v ? Math.round(v / 10000) + '만' : 0; } } } },
+        plugins: {
+          tooltip: {
+            callbacks: {
+              label: function (ctx) {
+                var h = rows[ctx.dataIndex];
+                return [MS.num(h.revenue) + '원 (' + MS.pct(h.share, 1) + ')', '영수증 ' + MS.num(h.receipts) + '건 · 객단가 ' + MS.num(h.atv) + '원'];
+              }
+            }
+          }
+        }
+      })
+    });
+  }
+
+  /* ---------------- 카테고리 ---------------- */
+  function renderCategory() {
+    var a = state.a;
+    var top = a.category.filter(function (c) { return c.revenue > 0; }).slice(0, 7);
+    var rest = a.category.slice(7).reduce(function (s, c) { return s + Math.max(0, c.revenue); }, 0);
+    var labels = top.map(function (c) { return c.name; });
+    var data = top.map(function (c) { return Math.max(0, c.revenue); });
+    if (rest > 0) { labels.push('그 외'); data.push(rest); }
+
+    var c = $('chartCategory');
+    if (chartReady(c, 'category')) {
+      state.charts.category = new Chart(c, {
+        type: 'doughnut',
+        data: { labels: labels, datasets: [{ data: data, backgroundColor: PALETTE, borderWidth: 0, hoverOffset: 4 }] },
+        options: {
+          responsive: true, maintainAspectRatio: false, cutout: '62%',
+          plugins: {
+            legend: { display: false },
+            tooltip: {
+              backgroundColor: '#111', padding: 10, cornerRadius: 8, displayColors: false,
+              callbacks: { label: function (ctx) { return ctx.label + ' ' + MS.pct(ctx.parsed / data.reduce(function (s, v) { return s + v; }, 0)) + ' · ' + MS.wonShort(ctx.parsed); } }
+            }
+          }
+        }
+      });
+    }
+    var lg = $('categoryLegend');
+    lg.innerHTML = '';
+    top.concat(rest > 0 ? [{ name: '그 외', share: rest / data.reduce(function (s, v) { return s + v; }, 0), revenue: rest }] : []).forEach(function (x, i) {
+      lg.appendChild(el('div', 'row',
+        '<i class="sw" style="background:' + PALETTE[i] + '"></i><span>' + esc(x.name) + '</span><span class="val">' + MS.pct(x.share, 1) + '</span>' +
+        '<div class="bar"><i style="width:' + Math.min(100, x.share * 100 / (top[0] ? top[0].share : 1)) + '%;background:' + PALETTE[i] + '"></i></div>'));
+    });
+  }
+
+  /* ---------------- 사이즈 / 컬러 / 할인 ---------------- */
+  function renderSize() {
+    var a = state.a;
+    var rows = a.size.letters.slice();
+    if (!rows.length) return;
+    var c = $('chartSize');
+    if (chartReady(c, 'size')) {
+      state.charts.size = new Chart(c, {
+        type: 'bar',
+        data: { labels: rows.map(function (r) { return r.key; }), datasets: [{ data: rows.map(function (r) { return r.qty; }), backgroundColor: '#111', borderRadius: 3, maxBarThickness: 22 }] },
+        options: baseOpts({
+          indexAxis: 'y',
+          scales: {
+            x: { beginAtZero: true, grid: { color: '#f2f2ee' }, ticks: { display: false } },
+            y: { grid: { display: false }, ticks: { color: '#3a3a38', font: { size: 11, weight: '600' } } }
+          },
+          plugins: { tooltip: { callbacks: { label: function (ctx) { return MS.num(ctx.parsed.x) + '개 · ' + MS.pct(rows[ctx.dataIndex].share, 1); } } } }
+        })
+      });
+    }
+    var w = a.size.waist || [];
+    if (w.length) {
+      $('sizeNote').textContent = '허리 기준: ' + w.map(function (x) { return x.key + ' ' + MS.pct(x.share, 0); }).join(' · ');
+    } else {
+      $('sizeNote').textContent = '';
+    }
+  }
+
+  function renderColor() {
+    var a = state.a;
+    var rows = a.color.filter(function (c) { return c.name !== '기타'; }).slice(0, 8);
+    if (!rows.length) return;
+    var c = $('chartColor');
+    if (chartReady(c, 'color')) {
+      state.charts.color = new Chart(c, {
+        type: 'bar',
+        data: { labels: rows.map(function (r) { return r.name; }), datasets: [{ data: rows.map(function (r) { return r.qty; }), backgroundColor: '#3f3f3c', borderRadius: 3, maxBarThickness: 22 }] },
+        options: baseOpts({
+          indexAxis: 'y',
+          scales: {
+            x: { beginAtZero: true, grid: { color: '#f2f2ee' }, ticks: { display: false } },
+            y: { grid: { display: false }, ticks: { color: '#3a3a38', font: { size: 10.5 } } }
+          },
+          plugins: { tooltip: { callbacks: { label: function (ctx) { return MS.num(ctx.parsed.x) + '개 · ' + MS.pct(rows[ctx.dataIndex].share, 1); } } } }
+        })
+      });
+    }
+    $('colorNote').textContent = '상위 2색이 판매의 ' + MS.pct((rows[0].share || 0) + (rows[1] ? rows[1].share : 0), 0);
+  }
+
+  function renderDiscount() {
+    var a = state.a;
+    var rows = a.discount.segments;
+    var c = $('chartDiscount');
+    if (chartReady(c, 'discount')) {
+      state.charts.discount = new Chart(c, {
+        type: 'bar',
+        data: { labels: rows.map(function (r) { return r.label; }), datasets: [{ data: rows.map(function (r) { return r.share * 100; }), backgroundColor: ['#111111', '#6d6d68', '#95958f', '#bcbcb5', '#d2292b'], borderRadius: 3, maxBarThickness: 34 }] },
+        options: baseOpts({
+          scales: { y: { ticks: { callback: function (v) { return v + '%'; } } } },
+          plugins: { tooltip: { callbacks: { label: function (ctx) { return MS.num(rows[ctx.dataIndex].count) + '건 · ' + MS.wonShort(rows[ctx.dataIndex].revenue) + '원'; } } } }
+        })
+      });
+    }
+  }
+
+  function renderBasket() {
+    var a = state.a;
+    var b = a.basket;
+    var box = $('basketDist');
+    box.innerHTML = '';
+    b.distribution.forEach(function (d) {
+      box.appendChild(el('div', 'row',
+        '<i class="sw" style="background:#111"></i><span>' + d.label + ' 구매</span><span class="val">' + MS.pct(d.share, 1) + '</span>' +
+        '<div class="bar"><i style="width:' + (d.share * 100) + '%"></i></div>'));
+    });
+    $('basketTag').textContent = '영수증 ' + MS.num(b.receipts) + '건 · 평균 ' + b.avgLines.toFixed(2) + '품목';
+  }
+
+  function renderPairs() {
+    var a = state.a;
+    var box = $('pairProducts');
+    box.innerHTML = '';
+    var pairs = (a.basket.topPairs || []).filter(function (p) {
+      return a.styleNames[p.a] !== a.styleNames[p.b];
+    }).slice(0, 7);
+    if (!pairs.length) box.innerHTML = '<p class="empty">동반구매 조합이 충분하지 않습니다.</p>';
+    pairs.forEach(function (p) {
+      var na = a.styleNames[p.a], nb = a.styleNames[p.b];
+      box.appendChild(el('div', 'pair',
+        '<div class="names">' + esc(na) + '<span>+</span>' + esc(nb) + '</div>' +
+        '<div class="meta"><b>' + p.count + '건</b>동반율 ' + MS.pct(p.conf || 0, 0) + '</div>'));
+    });
+
+    var box2 = $('pairCategories');
+    box2.innerHTML = '';
+    (a.basket.catPairs || []).slice(0, 7).forEach(function (p) {
+      var rate = p.count / (a.basket.receipts || 1);
+      box2.appendChild(el('div', 'pair',
+        '<div class="names">' + esc(p.a) + '<span>+</span>' + esc(p.b) + '</div>' +
+        '<div class="meta"><b>' + p.count + '건</b>영수증의 ' + MS.pct(rate, 1) + '</div>'));
+    });
+  }
+
+  /* ---------------- 추천 ---------------- */
+  function renderRecs() {
+    var box = $('recGrid');
+    box.innerHTML = '';
+    state.recs.forEach(function (r) {
+      var node = el('div', 'rec' + (r.accent ? ' accent' : ''));
+      node.innerHTML =
+        '<div class="top"><span class="tag ' + (r.accent ? 'dark' : r.tone || '') + '">' + esc(r.tag) + '</span></div>' +
+        '<h4>' + esc(r.title) + '</h4><p>' + esc(r.body) + '</p>' +
+        '<div class="why">근거 · ' + esc(r.why) + '</div>';
+      box.appendChild(node);
+    });
+    $('recCount').textContent = state.recs.length + '개 제안';
+  }
+
+  function renderHeat() {
+    var a = state.a;
+    var t = $('heatTable');
+    var buckets = a.hourBuckets;
+    var rows = a.hourCategory;
+    var html = '<thead><tr><th></th>' + buckets.map(function (b) {
+      return '<th>' + b.label + '<br><span style="font-weight:400">' + b.range[0] + '–' + b.range[1] + '시</span></th>';
+    }).join('') + '</tr></thead><tbody>';
+    rows.forEach(function (r) {
+      html += '<tr><td class="lab">' + esc(r.category) + '</td>';
+      r.shares.forEach(function (s, i) {
+        var alpha = Math.min(0.92, 0.06 + s * 1.5);
+        var dark = s > 0.34;
+        html += '<td style="background:rgba(17,17,17,' + alpha.toFixed(2) + ');color:' + (dark ? '#fff' : '#3a3a38') + '">' + Math.round(s * 100) + '%</td>';
+      });
+      html += '</tr>';
+    });
+    html += '</tbody>';
+    t.innerHTML = html;
+  }
+
+  function renderGender() {
+    var a = state.a;
+    var box = $('genderLegend');
+    box.innerHTML = '';
+    a.gender.forEach(function (g) {
+      box.appendChild(el('div', 'row',
+        '<i class="sw" style="background:#111"></i><span>' + esc(g.name) + '</span><span class="val">' + MS.pct(g.share, 1) + '</span>' +
+        '<div class="bar"><i style="width:' + (g.share * 100) + '%"></i></div>'));
+    });
+    a.brand.forEach(function (b) {
+      if (b.share < 0.02) return;
+      box.appendChild(el('div', 'row', '<i class="sw" style="background:#c9c9c2"></i><span>' + esc(b.name) + '</span><span class="val">' + MS.pct(b.share, 1) + '</span>'));
+    });
+  }
+
+  /* ---------------- TOP 상품 ---------------- */
+  function renderTop() {
+    var a = state.a;
+    var rows = a.topStyles.slice(0, 15).slice().sort(function (x, y) {
+      return state.topMode === 'qty' ? y.qty - x.qty : y.revenue - x.revenue;
+    });
+    var maxRev = rows.reduce(function (m, r) { return Math.max(m, Math.abs(r.revenue)); }, 1);
+    var html = '<thead><tr><th class="num">#</th><th>상품</th><th>카테고리</th><th class="num">판매</th><th class="num">매출</th><th class="num">평균가</th><th class="num">할인</th></tr></thead><tbody>';
+    rows.forEach(function (r, i) {
+      html += '<tr><td class="num sub">' + (i + 1) + '</td>' +
+        '<td><div class="nm">' + esc(r.name) + '</div><div class="sub">' + esc(r.code) + ' · ' + esc(r.gender) + '</div></td>' +
+        '<td><span class="tag">' + esc(r.category) + '</span></td>' +
+        '<td class="num">' + MS.num(r.qty) + '</td>' +
+        '<td class="num">' + MS.wonShort(r.revenue) + '</td>' +
+        '<td class="num">' + MS.num(r.price) + '</td>' +
+        '<td class="num">' + (r.discount > 0.005 ? MS.pct(r.discount, 0) : '-') + '</td></tr>';
+    });
+    html += '</tbody>';
+    $('topTable').innerHTML = html;
+  }
+
+  /* ---------------- 데이터 정보 ---------------- */
+  function renderMeta() {
+    var m = state.ds.meta;
+    $('heroMeta').innerHTML =
+      '<div><b>' + MS.labelShort(m.period.from) + ' – ' + MS.labelShort(m.period.to) + '</b> (' + m.days + '일)</div>' +
+      '<div>영수증 <b>' + MS.num(m.receipts) + '</b>건 · 상품 <b>' + MS.num(m.styles) + '</b>종</div>' +
+      '<div style="opacity:.75">' + esc(m.source) + '</div>';
+    $('heroTitle').textContent = (m.period.from.slice(5, 7) | 0) + '월 매출과 고객 구매 특징';
+
+    var badge = $('dataBadge');
+    badge.querySelector('span').textContent = (MS.DATA_MODE === 'demo' ? '데모 데이터 · ' : '') +
+      MS.labelShort(m.period.from) + '–' + MS.labelShort(m.period.to) + ' · ' + MS.num(m.rows) + '행';
+    if (MS.DATA_MODE === 'demo') badge.className = 'badge warn';
+    badge.className = 'badge';
+
+    var list = $('dataList');
+    var rows = [
+      ['출처', m.source],
+      ['기간', m.period.from + ' ~ ' + m.period.to],
+      ['행 수', MS.num(m.rows) + '행'],
+      ['영수증', MS.num(m.receipts) + '건'],
+      ['상품', MS.num(m.styles) + '종'],
+      ['반품 행', MS.num(m.refundRows || 0) + '행'],
+      ['매출 합계', MS.num(state.a.kpi.revenue) + '원'],
+      ['생성', m.generatedAt || '-']
+    ];
+    list.innerHTML = rows.map(function (r) {
+      return '<div class="row"><span>' + r[0] + '</span><span>' + esc(r[1]) + '</span></div>';
+    }).join('');
+  }
+
+  /* ---------------- 전체 렌더 ---------------- */
+  D.render = function () {
+    var a = state.a;
+    renderKpi(a);
+    renderDaily();
+    renderWeekday();
+    renderHourly();
+    renderCategory();
+    renderSize();
+    renderColor();
+    renderDiscount();
+    renderBasket();
+    renderPairs();
+    renderMeta();
+    renderHeat();
+    renderGender();
+    renderTop();
+    state.recs = MS.buildRecommendations(a);
+    renderRecs();
+    if (MS.WeeklyUI && MS.WeeklyUI.render) {
+      try { MS.WeeklyUI.render(); } catch (e) { console.error(e); }
+    }
+  };
+
+  D.setDataset = function (ds, msg) {
+    state.ds = ds;
+    state.a = MS.analyze(ds);
+    D.render();
+    if (msg && MS.toast) MS.toast(msg, 'good');
+  };
+
+  D.getDataset = function () { return state.ds; };
+
+  /* ---------------- 파일 업로드 ---------------- */
+  function readFile(file) {
+    var lower = String(file.name || '').toLowerCase();
+    if (/\.(xlsx|xls)$/.test(lower)) {
+      if (!global.XLSX) return Promise.reject(new Error('엑셀을 읽으려면 xlsx 라이브러리가 필요합니다. CSV로 저장해 올려주세요.'));
+      return file.arrayBuffer().then(function (buf) {
+        var wb = XLSX.read(new Uint8Array(buf), { cellDates: false, cellNF: false, cellText: false });
+        var names = wb.SheetNames.slice();
+        names.sort(function (a, b) {
+          var pa = /판매|RAW|raw/.test(a) ? 0 : 1;
+          var pb = /판매|RAW|raw/.test(b) ? 0 : 1;
+          return pa - pb;
+        });
+        var lastErr = null;
+        for (var i = 0; i < names.length; i++) {
+          var ws = wb.Sheets[names[i]];
+          var matrix = XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: '', blankrows: false });
+          try {
+            return MS.fromMatrix(matrix, { source: file.name + ' · ' + names[i] });
+          } catch (e) { lastErr = e; }
+        }
+        throw lastErr || new Error('시트에서 판매 데이터를 찾지 못했습니다.');
+      });
+    }
+    return file.text().then(function (text) {
+      var matrix = MS.parseDelimited(text);
+      return MS.fromMatrix(matrix, { source: file.name });
+    });
+  }
+
+  function handleFiles(files) {
+    if (!files || !files.length) return;
+    var file = files[0];
+    if (MS.toast) MS.toast(file.name + ' 읽는 중…');
+    readFile(file).then(function (ds) {
+      D.setDataset(ds, file.name + ' 적용 완료 · ' + MS.num(ds.meta.rows) + '행');
+    }).catch(function (err) {
+      if (MS.toast) MS.toast('파일을 읽지 못했습니다: ' + err.message, 'bad');
+    });
+  }
+
+  D.init = function () {
+    var seed = global.SEONGSUIRO_SEED;
+    if (!seed) {
+      document.querySelector('#view-sales').innerHTML = '<div class="loading">판매 시드 데이터(data/sales-seed.js)를 찾을 수 없습니다.</div>';
+      return;
+    }
+    state.ds = MS.fromSeed(seed);
+    state.a = MS.analyze(state.ds);
+    D.render();
+
+    // 일별 모드
+    var seg = $('dailyMode');
+    seg.addEventListener('click', function (e) {
+      var b = e.target.closest('button');
+      if (!b) return;
+      [].forEach.call(seg.children, function (x) { x.classList.remove('on'); });
+      b.classList.add('on');
+      state.dailyMode = b.dataset.mode;
+      $('dailyCap').textContent = state.dailyMode === 'revenue' ? '실결제 금액 / 7일 평균' : state.dailyMode === 'receipts' ? '영수증 건수 / 7일 평균' : '객단가 / 7일 평균';
+      renderDaily();
+    });
+
+    var top = $('topMode');
+    top.addEventListener('click', function (e) {
+      var b = e.target.closest('button');
+      if (!b) return;
+      [].forEach.call(top.children, function (x) { x.classList.remove('on'); });
+      b.classList.add('on');
+      state.topMode = b.dataset.mode;
+      renderTop();
+    });
+
+    // 업로드
+    var drop = $('dropZone');
+    var input = $('fileInput');
+    drop.addEventListener('click', function () { input.click(); });
+    input.addEventListener('change', function () { handleFiles(input.files); input.value = ''; });
+    ['dragenter', 'dragover'].forEach(function (ev) {
+      drop.addEventListener(ev, function (e) { e.preventDefault(); drop.classList.add('over'); });
+    });
+    ['dragleave', 'drop'].forEach(function (ev) {
+      drop.addEventListener(ev, function (e) { e.preventDefault(); drop.classList.remove('over'); });
+    });
+    drop.addEventListener('drop', function (e) {
+      if (e.dataTransfer && e.dataTransfer.files) handleFiles(e.dataTransfer.files);
+    });
+
+    $('btnResetData').addEventListener('click', function () {
+      state.ds = MS.fromSeed(seed);
+      state.a = MS.analyze(state.ds);
+      D.render();
+      if (MS.toast) MS.toast('기본 데이터로 복원했습니다.');
+    });
+  };
+
+  D.state = state;
+})(window);

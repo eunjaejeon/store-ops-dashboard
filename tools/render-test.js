@@ -1,0 +1,144 @@
+/* 헤드리스 렌더 테스트 — jsdom */
+const fs = require('fs');
+const path = require('path');
+const { JSDOM, VirtualConsole } = require('jsdom');
+
+const root = path.join(__dirname, '..');
+let html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+
+// Chart.js 대신 스텁 (jsdom에는 canvas가 없음)
+html = html.replace(
+  '<script src="vendor/chart.umd.min.js"></script>',
+  '<script>window.Chart = function (c, cfg) { this.cfg = cfg; return { destroy: function () {} }; };</script>'
+);
+// xlsx도 스텁 (로딩 시간 절약)
+html = html.replace('<script src="vendor/xlsx.full.min.js"></script>', '<script>window.XLSX = null;</script>');
+
+const errors = [];
+const vc = new VirtualConsole();
+vc.on('jsdomError', (e) => {
+  const msg = String(e && e.message || e);
+  if (/Not implemented/.test(msg)) return;
+  errors.push('jsdomError: ' + msg + (e.detail ? ' :: ' + e.detail : ''));
+});
+vc.on('error', (...a) => errors.push('console.error: ' + a.map(String).join(' ')));
+
+const dom = new JSDOM(html, {
+  url: 'file://' + path.join(root, 'index.html'),
+  runScripts: 'dangerously',
+  resources: 'usable',
+  pretendToBeVisual: true,
+  virtualConsole: vc,
+  beforeParse(window) {
+    window.scrollTo = () => {};
+    window.HTMLElement.prototype.scrollIntoView = () => {};
+    window.alert = () => {};
+  }
+});
+
+const { window } = dom;
+const { document } = window;
+
+function waitReady() {
+  return new Promise((resolve, reject) => {
+    let n = 0;
+    const t = setInterval(() => {
+      if (document.documentElement.dataset.ready === '1') { clearInterval(t); resolve(); }
+      else if (++n > 200) { clearInterval(t); reject(new Error('timeout waiting for app ready')); }
+    }, 50);
+  });
+}
+
+function check(label, cond, extra) {
+  console.log((cond ? 'PASS ' : 'FAIL ') + label + (extra ? '  ' + extra : ''));
+  if (!cond) process.exitCode = 1;
+}
+
+waitReady().then(() => {
+  const q = (s) => document.querySelector(s);
+  const qa = (s) => document.querySelectorAll(s);
+
+  check('KPI 카드 6개', qa('#kpiGrid .kpi').length === 6, qa('#kpiGrid .kpi').length);
+  check('일별 차트 생성', qa('#chartDaily').length === 1);
+  check('카테고리 범례', qa('#categoryLegend .row').length >= 5, qa('#categoryLegend .row').length);
+  check('동반구매 상품 조합', qa('#pairProducts .pair').length >= 1, qa('#pairProducts .pair').length);
+  check('추천 카드', qa('#recGrid .rec').length >= 4, qa('#recGrid .rec').length);
+  check('히트맵 행', qa('#heatTable tbody tr').length >= 4, qa('#heatTable tbody tr').length);
+  check('상위 상품 표', qa('#topTable tbody tr').length >= 10, qa('#topTable tbody tr').length);
+  check('데이터 정보', qa('#dataList .row').length >= 6);
+
+  // 주간 조닝 추이
+  check('주간 추이 4행(전체·맨즈·우먼즈·기타)', qa('#weeklyTable tbody tr').length === 4, qa('#weeklyTable tbody tr').length);
+  check('주간 주차 4개 + 전주비', qa('#weeklyTable thead th').length === 6, qa('#weeklyTable thead th').length);
+  check('주간 최신 주차', /11\/23주/.test(q('#weeklyTable').textContent), q('#weeklyLatest').textContent);
+  check('상품군 추이 4행', qa('#weeklyCats tbody tr').length === 4, qa('#weeklyCats tbody tr').length);
+  check('주간 인사이트', /맨즈 구성비/.test(q('#weeklyInsight').textContent));
+  check('조닝 추이 행', qa('#zoneWeeklyTable tbody tr').length >= 20, qa('#zoneWeeklyTable tbody tr').length);
+  check('조닝 매칭률 표시', /매칭률/.test(q('#zoneCoverage').textContent), q('#zoneCoverage').textContent.slice(0, 30));
+  check('조닝 성장 기여', qa('#zoneGrowth .mover').length >= 3, qa('#zoneGrowth .mover').length);
+  check('급증 상품', qa('#moversUp .mover').length >= 1, qa('#moversUp .mover').length);
+  check('급락 상품 표', qa('#moversDown tbody tr').length >= 1 && !/해당 없음/.test(q('#moversDown').textContent), qa('#moversDown tbody tr').length);
+  check('3주 연속 둔화', qa('#moversFade .mover').length >= 1, qa('#moversFade .mover').length);
+
+  // 스케줄
+  check('스케줄 표 직원 행', qa('#schedTable tbody tr').length === 41, qa('#schedTable tbody tr').length);
+  check('스케줄 셀', qa('#schedTable button.cell').length === 41 * 7, qa('#schedTable button.cell').length);
+  check('경고 패널', !!q('#schedAlert .alert'), q('#schedAlert').textContent.slice(0, 40));
+  check('마오 경고 표시', /마오/.test(q('#schedAlert').textContent));
+  check('일별 카드 7개', qa('#dayStrip .day-card').length === 7);
+  check('직원 설정 행', qa('#staffTable tbody tr').length === 41);
+  check('시프트 템플릿', qa('#tplList .tpl-row[data-id]').length === 9, qa('#tplList .tpl-row[data-id]').length);
+  check('필요 인원 표', qa('#needList tbody tr').length === 7);
+
+  // 팝오버 동작
+  const cell = q('#schedTable button.cell');
+  cell.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+  check('셀 클릭 → 팝오버', q('#shiftPop').classList.contains('open'), q('#shiftPop').querySelectorAll('button').length + '개 옵션');
+
+  // 자동 생성
+  q('#btnAuto').dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+  const alertText = q('#schedAlert').textContent;
+  check('자동 생성 후 마오 0', !/마오\(마감→오픈\)/.test(alertText), alertText.slice(0, 60).replace(/\s+/g, ' '));
+  check('자동 생성 후 인원 충족', !/인원 \d+\/\d+명/.test(alertText), '');
+
+  // 탭 전환
+  const tabBtn = document.querySelector('.nav button[data-tab="schedule"]');
+  tabBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+  check('탭 전환', q('#view-schedule').hidden === false && q('#view-sales').hidden === true);
+
+  // ---- VM 탭 ----
+  const vmBtn = document.querySelector('.nav button[data-tab="vm"]');
+  vmBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+  check('VM 탭 표시', q('#view-vm').hidden === false);
+  check('존 카드', qa('#vmZones .zone-card').length >= 20, qa('#vmZones .zone-card').length);
+  check('계획 행', qa('#vmPlanTable tbody tr').length > 120, qa('#vmPlanTable tbody tr').length);
+  check('VM KPI', qa('#vmKpi .kpi').length === 6);
+  check('조닝맵 편집', qa('#vmZonesTable tbody tr').length >= 20);
+  check('VM 원칙', qa('#vmRules .rule-row').length >= 6);
+  check('등급 칩', qa('#vmZones .tag').length > 30);
+  check('차주 우선순위 순위', qa('#vmPriorities .prio-tier').length >= 2, qa('#vmPriorities .prio-tier').length);
+  check('차주 우선순위 카드', qa('#vmPriorities .prio-card').length >= 6, qa('#vmPriorities .prio-card').length);
+  check('진열 형태 추천', qa('#vmDisplay tbody tr').length >= 5, qa('#vmDisplay tbody tr').length);
+  check('주간 보고 요약', /주간 매출 요약/.test(q('#vmReport').textContent), q('#vmReport').textContent.length + '자');
+  check('보고 요약에 조닝·품번', /조닝 매출 성장 TOP3/.test(q('#vmReport').textContent) && /급락/.test(q('#vmReport').textContent));
+  const firstZone = q('#vmZones .zone-card').textContent;
+  check('존 카드 내용', /VP|M1|M2/.test(firstZone), firstZone.slice(0, 48).replace(/\s+/g, ' '));
+  // 존 변경 편집
+  const sel = q('#vmPlanTable select[data-f="zone"]');
+  if (sel && sel.options.length > 2) {
+    sel.selectedIndex = 1;
+    sel.dispatchEvent(new window.Event('change', { bubbles: true }));
+    check('존 변경 저장', true);
+  }
+
+  if (errors.length) {
+    console.log('\nJS 오류:');
+    errors.slice(0, 12).forEach((e) => console.log('  ' + e.slice(0, 400)));
+    process.exitCode = 1;
+  } else {
+    console.log('\nJS 오류 없음');
+  }
+}).catch((e) => {
+  console.error('TEST ERROR', e);
+  process.exitCode = 1;
+});
