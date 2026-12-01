@@ -75,6 +75,13 @@ waitReady().then(() => {
   check('주간 인사이트', /맨즈 구성비/.test(q('#weeklyInsight').textContent));
   check('조닝 추이 행', qa('#zoneWeeklyTable tbody tr').length >= 20, qa('#zoneWeeklyTable tbody tr').length);
   check('조닝 매칭률 표시', /매칭률/.test(q('#zoneCoverage').textContent), q('#zoneCoverage').textContent.slice(0, 30));
+  var allZoneRows = qa('#zoneWeeklyTable tbody tr').length;
+  var menBtn = q('#zoneGenderSeg button[data-zg="맨즈"]');
+  menBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+  var menRows = qa('#zoneWeeklyTable tbody tr').length;
+  check('조닝 맨즈 필터', menRows > 0 && menRows < allZoneRows, menRows + '/' + allZoneRows);
+  q('#zoneGenderSeg button[data-zg="all"]').dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+  check('조닝 필터 복귀', qa('#zoneWeeklyTable tbody tr').length === allZoneRows);
   check('조닝 성장 기여', qa('#zoneGrowth .mover').length >= 3, qa('#zoneGrowth .mover').length);
   check('급증 상품', qa('#moversUp .mover').length >= 1, qa('#moversUp .mover').length);
   check('급락 상품 표', qa('#moversDown tbody tr').length >= 1 && !/해당 없음/.test(q('#moversDown').textContent), qa('#moversDown tbody tr').length);
