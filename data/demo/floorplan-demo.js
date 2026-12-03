@@ -41,6 +41,8 @@ window.SEONGSUIRO_FLOORPLAN = window.SEONGSUIRO_FLOORPLAN || {
     ct: { label: 'CT', gender: '공용', position: '스태프룸 옆', fixtures: [], note: '데모' }
   },
   areaMap: {
+    'm1': 'm1', 'm2': 'm2', 'm3': 'm3', 'm4': 'm4',
+    'w1': 'w1', 'w2': 'w2', 'w3': 'w1', 'w4': 'w1',
     'vp': 'm4', 'vp-ut': 'm4', 'vp-poet': 'w1',
     'm1-al': 'm1', 'm1-coat': 'm1', 'm2-ww1': 'm2', 'm2-ww2': 'm2',
     'm3-ng': 'm3', 'm4-den': 'm4', 'm5-nb': 'm1',

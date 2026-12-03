@@ -105,6 +105,11 @@
       fixture = primary;
       type = primary.type;
     }
+    /* 맞는 집기가 없으면 대표 집기 → 있는 집기 순으로 대체 */
+    if (!fixture) {
+      fixture = primary || firstFixture(info, function (f) { return f.hang || f.fold; });
+      type = fixture ? fixture.type : 'none';
+    }
     var fixtureLabel = fixture ? fixture.label : '';
     var areaName = areaLabel || (areaKey || '해당 구역');
 
@@ -127,7 +132,7 @@
     } else if (type === 'mannequin') {
       place = areaName + ' 마네킹';
     } else {
-      place = areaName + ' 집기';
+      place = areaName + ' 집기(도면 집기 미확인)';
     }
 
     /* 3) 근거 — 재고·판매 상태를 전개 위치에 반영 */
