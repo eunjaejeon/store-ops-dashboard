@@ -36,10 +36,25 @@
         if (s && s.zones && s.zones.length) {
           // 새 존이 추가되면 보강
           base.zones.forEach(function (z) {
-            if (!s.zones.some(function (x) { return x.id === z.id; })) s.zones.push(z);
+            var ex = null;
+            s.zones.forEach(function (x) { if (x.id === z.id) ex = x; });
+            if (!ex) { s.zones.push(z); return; }
+            ex.name = z.name; ex.label = z.label; ex.code = z.code; ex.fixed = z.fixed;
+            if (!ex.cats || !ex.cats.length) ex.cats = z.cats;
+            if (ex.cap == null) ex.cap = z.cap;
           });
           s.rules = s.rules && s.rules.length ? s.rules : V.defaultRules();
+          /* 새 원칙(재고 과다·VP 고정)이 추가되면 기존 저장값에도 보강 */
+          V.defaultRules().forEach(function (r) {
+            if (!s.rules.some(function (x) { return x.id === r.id; })) s.rules.push(r);
+          });
+          /* 조닝맵에서 빠진 존(이전 달 기준)은 정리 */
+          var ids = {};
+          base.zones.forEach(function (z) { ids[z.id] = 1; });
+          s.zones = s.zones.filter(function (z) { return ids[z.id]; });
           s.plan = s.plan || {};
+          Object.keys(s.plan).forEach(function (c) { if (!ids[s.plan[c].zone]) delete s.plan[c]; });
+          if (!s._items || !s._items.length) s._items = V.uploadedItems();
           if (!s.weekStart) s.weekStart = V.nextWeekStart();
           return s;
         }
@@ -60,7 +75,7 @@
   function regenerate(silent) {
     var a = analysis();
     if (!a) return;
-    last = V.generate(state, a, data.items.concat(uploadedItems()));
+    last = V.generate(state, a, V.allItems(data.items));
     state.plan = {};
     Object.keys(last.plan).forEach(function (k) { state.plan[k] = last.plan[k]; });
     state.updatedAt = new Date().toISOString().slice(0, 16).replace('T', ' ');
@@ -98,6 +113,15 @@
       return (x.p.rank || 0) - (y.p.rank || 0);
     });
     return rows;
+  }
+
+  function stockCls(m) {
+    if (!m || m.stock == null) return 'none';
+    if (m.stock <= 0) return 'out';
+    if (m.cover != null && m.cover < 2) return 'risk';
+    if (m.cover != null && m.cover < 4) return 'low';
+    if (m.cover != null && m.cover >= 8) return 'over';
+    return 'ok';
   }
 
   function tierChip(t) {
@@ -140,20 +164,22 @@
       tiers[p.tier] = (tiers[p.tier] || 0) + 1;
       filled++;
     });
-    var newIn = 0, risk = 0;
+    var newIn = 0, risk = 0, noStock = 0, vpFixed = 0;
     Object.keys(state.plan).forEach(function (c) {
       var m = last.metrics[c];
       if (!m) return;
       if (m.inQty) newIn++;
-      if (m.cover != null && m.cover < 2) risk++;
+      if (m.stock == null) { noStock++; }
+      else if (m.qty >= 8 && (m.stock <= 0 || (m.cover != null && m.cover < 2))) risk++;
+      if (state.plan[c].vpFixed) vpFixed++;
     });
     var cards = [
       { label: '배치 상품', value: count + '<small>개</small>', foot: '존 용량 ' + filled + '/' + cap, dark: true },
       { label: 'HERO / SUB', value: tiers['HERO'] + ' / ' + tiers['HERO SUB'], foot: 'B200 등급 기준' },
       { label: '핵심 / RANK', value: tiers['핵심'] + ' / ' + tiers['RANK'], foot: 'ORDER ' + tiers['ORDER'] + '개' },
+      { label: 'VP 고정', value: vpFixed + '<small>개</small>', foot: '11월 조닝맵 · 추천 제외' },
       { label: '신상·입고 배치', value: newIn + '<small>개</small>', foot: '당주 입고분' },
-      { label: '재고 리스크', value: risk + '<small>개</small>', foot: '2주 미만 · 전면 유지' },
-      { label: '존', value: state.zones.filter(function (z) { return z.on !== false; }).length + '<small>개</small>', foot: 'VP · M · W · F · 잡화' }
+      { label: '재고 리스크', value: risk + '<small>개</small>', foot: '2주 미만 ' + risk + ' · 재고 미입력 ' + noStock }
     ];
     var box = $('vmKpi');
     box.innerHTML = '';
@@ -173,19 +199,29 @@
     });
     state.zones.filter(function (z) { return z.on !== false; }).forEach(function (z) {
       var codes = (byZone[z.id] || []).sort(function (a, b) { return (state.plan[a].rank || 0) - (state.plan[b].rank || 0); });
-      var card = el('div', 'zone-card');
-      var head = '<div class="zone-head"><div><span class="zone-code">' + esc(z.id.split('-')[0].toUpperCase()) + '</span> ' +
-        '<b>' + esc(z.name) + '</b></div><span class="zone-meta">' + esc(z.gender) + ' · ' + codes.length + '/' + z.cap + '</span></div>';
+      var card = el('div', 'zone-card' + (z.fixed ? ' fixed' : ''));
+      var stockSum = 0, stockN = 0;
+      codes.forEach(function (code) {
+        var m = last.metrics[code];
+        if (m && m.stock != null) { stockSum += m.stock; stockN++; }
+      });
+      var head = '<div class="zone-head"><div>' + (z.code ? '<span class="zone-code">' + esc(z.code) + '</span> ' : '') +
+        '<b>' + esc(z.label || z.name) + '</b>' + (z.fixed ? ' <span class="tag dark">VP 고정</span>' : '') +
+        '</div><span class="zone-meta">' + esc(z.gender) + ' · ' + codes.length + '/' + z.cap +
+        (stockN ? ' · 재고 ' + MS.num(stockSum) + '개' : ' · 재고 미입력') + '</span></div>';
       var list = '<div class="zone-list">';
       if (!codes.length) list += '<div class="zone-empty">배치 없음</div>';
       codes.forEach(function (code) {
         var p = state.plan[code], m = last.metrics[code];
         if (!m) return;
         var reason = V.reasons(m, z, state).slice(0, 3).join(' · ');
+        var place = MS.Floorplan ? V.placeOf(m, z.id) : '';
         list += '<div class="zone-item" data-code="' + esc(code) + '">' +
           '<span class="zi-rank">' + (p.rank || '') + '</span>' +
           tierChip(p.tier) +
           '<span class="zi-name" title="' + esc(m.name) + '">' + esc(m.name) + '</span>' +
+          '<span class="zi-stock ' + stockCls(m) + '">' + esc(V.stockLabel(m)) + '</span>' +
+          (place ? '<span class="zi-place">' + esc(place) + '</span>' : '') +
           '<span class="zi-reason">' + esc(reason) + '</span></div>';
       });
       list += '</div>';
@@ -224,17 +260,24 @@
   function renderData() {
     var box = $('vmDataList');
     var m = (data && data.meta) || {};
+    var zinfo = global.SEONGSUIRO_ZONING && global.SEONGSUIRO_ZONING.meta ? global.SEONGSUIRO_ZONING.meta : {};
     var rows = [
-      ['조닝맵', m.zoningSource || '기본값'],
+      ['조닝맵', ((zinfo.source || m.zoningSource || '기본값').split(' — ')[0]) + (zinfo.itemCount ? ' · ' + MS.num(zinfo.itemCount) + '건' : '')],
+      ['존 표시', '조닝 이름 + 코드 (예: NEO GRUNGE (M3))'],
       ['등급', m.tierSource || 'B200'],
       ['재고', m.stockSource || '-'],
-      ['입고', m.inboundSource || '-'],
-      ['히어로', m.heroSource || '-'],
-      ['B200 스타일', MS.num((data.items || []).length) + '종'],
-      ['재고 보유', MS.num((data.items || []).filter(function (x) { return x.stock; }).length) + '종'],
-      ['입고 예정', MS.num((data.items || []).filter(function (x) { return x.inQty; }).length) + '종']
+      ['재고 입력', MS.num((data.items || []).filter(function (x) { return x.stock != null; }).length) + '종 (미입력 ' + MS.num((data.items || []).filter(function (x) { return x.stock == null; }).length) + '종)'],
+      ['입고', (m.inboundSource || '-') + (m.inboundDate ? ' · ' + m.inboundDate : '')],
+      ['입고 예정', MS.num((data.items || []).filter(function (x) { return x.inQty; }).length) + '종'],
+      ['도면', MS.Floorplan && MS.Floorplan.data() ? MS.Floorplan.data().meta.source : '-'],
+      ['VP 고정', (function () {
+        var fl = (global.SEONGSUIRO_ZONING && global.SEONGSUIRO_ZONING.zones || []).filter(function (z) { return z.fixed; });
+        return fl.length ? fl.map(function (z) { return MS.Zoning ? MS.Zoning.label(z) : z.name; }).join(' · ') : '-';
+      })()],
+      ['B200 스타일', MS.num((data.items || []).length) + '종']
     ];
     if (state._items && state._items.length) rows.push(['업로드 반영', MS.num(state._items.length) + '종']);
+    if (state.lastInbound) rows.push(['마지막 입고 업로드', state.lastInbound]);
     box.innerHTML = rows.map(function (r) {
       return '<div class="row"><span>' + r[0] + '</span><span>' + esc(r[1]) + '</span></div>';
     }).join('');
@@ -245,32 +288,34 @@
     var t = $('vmPlanTable');
     var rows = planRows();
     var head = '<thead><tr><th style="width:34px">#</th><th>존</th><th>등급</th><th>품번</th><th>품명</th>' +
-      '<th>성별</th><th class="num">4주</th><th class="num">재고</th><th class="num">입고</th><th>근거</th><th></th></tr></thead>';
+      '<th>성별</th><th class="num">4주</th><th class="num">재고</th><th class="num">입고</th><th>전개 위치(도면)</th><th>근거</th><th></th></tr></thead>';
     var body = '<tbody>';
     rows.forEach(function (r, i) {
       var m = r.m;
       var zoneOpts = state.zones.map(function (z) {
-        return '<option value="' + esc(z.id) + '"' + (z.id === r.p.zone ? ' selected' : '') + '>' + esc(z.name) + '</option>';
+        return '<option value="' + esc(z.id) + '"' + (z.id === r.p.zone ? ' selected' : '') + '>' + esc(z.label || z.name) + '</option>';
       }).join('');
       var tierOpts = V.TIERS.map(function (x) {
         return '<option' + (x === r.p.tier ? ' selected' : '') + '>' + x + '</option>';
       }).join('');
+      var place = MS.Floorplan ? V.placeOf(m, r.p.zone) : '';
       body += '<tr data-code="' + esc(r.code) + '">' +
-        '<td class="sub">' + (i + 1) + '</td>' +
+        '<td class="sub">' + (i + 1) + (r.p.vpFixed ? ' <span class="tag dark">고정</span>' : '') + '</td>' +
         '<td><select data-f="zone" class="mini-select">' + zoneOpts + '</select></td>' +
         '<td><select data-f="tier" class="mini-select">' + tierOpts + '</select></td>' +
         '<td class="sub">' + esc(r.code) + '</td>' +
         '<td><div class="nm">' + esc(m.name) + '</div><div class="sub">' + esc(m.item || '') + ' · ' + esc(m.season || '') + '</div></td>' +
         '<td class="sub">' + esc(m.gender) + '</td>' +
         '<td class="num">' + MS.num(m.qty) + '</td>' +
-        '<td class="num">' + (m.stock ? MS.num(m.stock) : '-') + '</td>' +
+        '<td class="num ' + stockCls(m) + '">' + (m.stock != null ? '<b>' + MS.num(m.stock) + '</b>' + (m.cover != null ? '<span class="sub">' + m.cover.toFixed(1) + '주</span>' : '') : '<span class="sub">미입력</span>') + '</td>' +
         '<td class="num">' + (m.inQty ? MS.num(m.inQty) : '-') + '</td>' +
+        '<td class="sub" style="max-width:190px">' + esc(place) + '</td>' +
         '<td class="sub" style="max-width:280px">' + esc(V.reasons(m, r.z, state).join(' · ')) + '</td>' +
         '<td><button class="btn ghost small" data-f="del" title="계획에서 빼기">×</button></td></tr>';
     });
     body += '</tbody>';
     t.innerHTML = head + body;
-    if (!rows.length) t.innerHTML = head + '<tbody><tr><td colspan="11" class="empty">계획이 비어 있습니다. 상단의 ‘계획 생성’을 눌러 주세요.</td></tr></tbody>';
+    if (!rows.length) t.innerHTML = head + '<tbody><tr><td colspan="12" class="empty">계획이 비어 있습니다. 상단의 ‘계획 생성’을 눌러 주세요.</td></tr></tbody>';
 
     t.querySelectorAll('tr[data-code]').forEach(function (tr) {
       var code = tr.dataset.code;
@@ -297,7 +342,7 @@
     state.zones.forEach(function (z) {
       body += '<tr data-id="' + esc(z.id) + '">' +
         '<td><input type="checkbox" data-f="on" ' + (z.on !== false ? 'checked' : '') + '></td>' +
-        '<td><div class="nm" style="font-size:12px">' + esc(z.name) + '</div><div class="sub">' + esc(z.kind) + '</div></td>' +
+        '<td><div class="nm" style="font-size:12px">' + esc(z.label || z.name) + (z.fixed ? ' <span class="tag dark">VP 고정</span>' : '') + '</div><div class="sub">' + esc(z.kind) + '</div></td>' +
         '<td class="sub">' + esc(z.gender) + '</td>' +
         '<td class="sub" style="max-width:220px">' + esc(z.cats.join(', ')) + '</td>' +
         '<td class="num"><input type="number" data-f="cap" value="' + z.cap + '" min="0" max="40" style="width:52px;text-align:right;border:1px solid var(--line);border-radius:6px;padding:3px 5px"></td>' +
@@ -364,6 +409,8 @@
     renderPriorities();
     renderDisplayTable();
     renderReportBox();
+    renderVpFixed();
+    renderFloor();
     var basis = $('vmPriorityBasis');
     if (basis) basis.textContent = (weekly.meta.latest || '—') + ' 실적 기준';
   };
@@ -389,7 +436,9 @@
           html += '<div class="prio-items">' + z.items.slice(0, 3).map(function (x) {
             return '<div class="pi"><span class="pi-name">' + esc(x.name) + '</span>' +
               '<span class="pi-qty">' + MS.num(x.qtyPrev) + '→' + MS.num(x.qtyNow) + '개</span>' +
-              '<span class="pi-form">' + esc(x.form) + ' · ' + esc(x.method) + '</span></div>';
+              '<span class="pi-stock ' + esc(x.stockState || 'none') + '">' + esc(x.stockText || '재고 —') + '</span>' +
+              '<span class="pi-form">' + esc(x.form) + ' · ' + esc(x.method) + '</span>' +
+              (x.place ? '<span class="pi-place">' + esc(x.place) + '</span>' : '') + '</div>';
           }).join('') + '</div>';
         }
         html += '</div>';
@@ -413,21 +462,101 @@
       return;
     }
     var html = '<p class="cap" style="margin-bottom:8px">' +
-      '<b style="color:var(--ink)">점두 노출</b> = 입구·동선 전면 · <b style="color:var(--ink)">행잉</b> = 벽장 행거 · ' +
-      '<b style="color:var(--ink)">폴딩</b> = 벽장 집기 · 판매 증가·재고 2주 미만 상품을 앞으로 올립니다.</p>';
-    html += '<div class="tbl-wrap" style="max-height:420px"><table class="data"><thead><tr>' +
-      '<th>조닝</th><th>상품</th><th class="num">판매(전주→금주)</th><th>추천 진열</th><th>근거</th></tr></thead><tbody>';
+      '<b style="color:var(--ink)">점두 노출</b> = 입구·유리면 전면 · <b style="color:var(--ink)">행잉</b> = 벽면·아일랜드 행거 · ' +
+      '<b style="color:var(--ink)">폴딩</b> = 테이블·집기 하단 · 재고 2주 미만은 앞열, 8주 이상은 후면·하단으로 내립니다. ' +
+      '전개 위치는 성수이로점 평면도 집기 기준입니다.</p>';
+    html += '<div class="tbl-wrap" style="max-height:460px"><table class="data"><thead><tr>' +
+      '<th>조닝</th><th>상품</th><th class="num">판매(전주→금주)</th><th class="num">재고</th>' +
+      '<th>추천 진열</th><th>전개 위치(도면)</th><th>근거</th></tr></thead><tbody>';
     rows.forEach(function (r) {
       var x = r.item;
-      var formCls = x.form === '점두 노출' ? 'green' : x.form === '점두 집기' ? 'amber' : '';
+      var formCls = x.form === '점두 노출' ? 'green' : x.form === '아일랜드' || x.form === '테이블' ? 'amber' : '';
       html += '<tr><td class="sub">' + esc(r.zone) + '</td>' +
         '<td><div class="nm">' + esc(x.name) + '</div><div class="sub">' + esc(x.code) + (x.tier ? ' · ' + esc(x.tier) : '') + '</div></td>' +
         '<td class="num">' + MS.num(x.qtyPrev) + '→' + MS.num(x.qtyNow) + '</td>' +
+        '<td class="num ' + esc(x.stockState || 'none') + '"><b>' + (x.stock != null ? '재고 ' + MS.num(x.stock) + '개' : '—') + '</b>' + (x.cover != null ? '<span class="sub">' + x.cover.toFixed(1) + '주</span>' : '') + '</td>' +
         '<td><span class="tag ' + formCls + '">' + esc(x.form) + '</span> <span class="sub">' + esc(x.method) + '</span></td>' +
+        '<td class="sub">' + esc(x.place || '') + '</td>' +
         '<td class="sub" style="max-width:240px">' + esc(x.why) + '</td></tr>';
     });
     html += '</tbody></table></div>';
     box.innerHTML = html;
+  }
+
+  /* ---------------- 11월 VP 고정 레이아웃 ---------------- */
+  function renderVpFixed() {
+    var box = $('vmVpFixed');
+    if (!box) return;
+    if (!state || !last) { box.innerHTML = '<p class="empty">레이아웃 계획을 만든 뒤 표시됩니다.</p>'; return; }
+    var zoning = global.SEONGSUIRO_ZONING;
+    var Z = MS.Zoning;
+    if (!zoning || !Z) { box.innerHTML = '<p class="empty">조닝맵 데이터가 없습니다.</p>'; return; }
+    var fixed = (zoning.zones || []).filter(function (z) { return z.fixed; });
+    if (!fixed.length) { box.innerHTML = '<p class="empty">VP 고정 존이 없습니다.</p>'; return; }
+    var byZone = {};
+    Object.keys(state.plan).forEach(function (c) {
+      var p = state.plan[c];
+      if (p.vpFixed) (byZone[p.zone] = byZone[p.zone] || []).push(c);
+    });
+    var totalPins = 0;
+    var html = '';
+    fixed.forEach(function (z) {
+      var label = Z.label(z);
+      var codes = (byZone[z.id] || []).sort(function (a, b) {
+        return (state.plan[a].rank || 0) - (state.plan[b].rank || 0);
+      });
+      totalPins += codes.length;
+      var prods = z.products || [];
+      html += '<div class="vp-card">' +
+        '<div class="vp-head"><b>' + esc(label) + '</b>' +
+        '<span class="sub">조닝맵 ' + MS.num(prods.length) + '상품 / ' + MS.num(z.itemCount || 0) + 'SKU</span></div>' +
+        '<div class="vp-pins">';
+      if (!codes.length) html += '<div class="zone-empty">계획에 고정된 품목 없음</div>';
+      codes.forEach(function (c) {
+        var m = last && last.metrics[c];
+        if (!m) return;
+        html += '<div class="vp-pin"><span class="zi-rank">' + state.plan[c].rank + '</span>' + tierChip(m.tier) +
+          '<span class="zi-name">' + esc(m.name) + '</span>' +
+          '<span class="zi-stock ' + stockCls(m) + '">' + esc(V.stockLabel(m)) + '</span>' +
+          '<span class="sub">' + esc(m.code) + '</span></div>';
+      });
+      html += '</div>';
+      html += '<details class="vp-all"><summary>조닝맵 고정 상품 ' + MS.num(prods.length) + '종 전체 보기</summary><div class="vp-prodlist">' +
+        prods.map(function (p) { return '<span class="vp-prod">' + esc(p) + '</span>'; }).join('') + '</div></details>';
+      html += '</div>';
+    });
+    var tag = $('vmVpTag');
+    if (tag) tag.textContent = '고정 ' + totalPins + '개 · 추천 배치 제외';
+    box.innerHTML = html;
+  }
+
+  /* ---------------- 도면 기반 구역별 집기 ---------------- */
+  function renderFloor() {
+    var box = $('vmFloorZones');
+    if (!box) return;
+    var d = MS.Floorplan && MS.Floorplan.data();
+    if (!d) { box.innerHTML = '<p class="empty">도면 데이터가 없습니다.</p>'; return; }
+    var src = $('vmFloorSource');
+    if (src) src.textContent = d.meta.source;
+    var rows = MS.Floorplan.summaryRows();
+    box.innerHTML = rows.map(function (r) {
+      var lis = r.fixtures.map(function (f) {
+        return '<li><b>' + esc(f.label) + '</b>' +
+          (f.hang ? ' <span class="tag green">행잉</span>' : '') +
+          (f.fold ? ' <span class="tag amber">폴딩</span>' : '') +
+          '<div class="sub">' + esc(f.note || '') + (f.evidence ? ' · 도면 ' + esc(f.evidence) : '') + '</div></li>';
+      }).join('');
+      return '<div class="floor-card"><div class="floor-head"><b>' + esc(r.label) + '</b>' +
+        '<span class="sub">' + esc(r.gender) + ' · ' + esc(r.position) + '</span></div>' +
+        '<ul class="floor-fixtures">' + lis + '</ul>' +
+        (r.note ? '<p class="cap">' + esc(r.note) + '</p>' : '') + '</div>';
+    }).join('');
+    var note = $('vmFloorNote');
+    if (note) {
+      var st = d.store || {};
+      note.innerHTML = '면적 ' + esc(st.salesArea || '') + ' · 피팅룸 ' + esc(st.fittingRoom || '') + ' · 저장 ' + esc(st.storage || '') +
+        '<br>※ ' + (d.assumptions || []).join(' ');
+    }
   }
 
   function renderReportBox() {
@@ -464,6 +593,7 @@
     var byCode = {};
     state._items.forEach(function (it) { byCode[it.code] = Object.assign(byCode[it.code] || {}, it); });
     state._items = Object.keys(byCode).map(function (k) { return byCode[k]; });
+    V.saveUploaded(state._items);
     regenerate(true);
     U.render();
   }
@@ -508,7 +638,19 @@
     return out;
   }
 
-  function parseGeneric(matrix, kind) {
+  function noteDate(v) {
+    var m = /(\d{1,2})\s*[\/.월]\s*(\d{1,2})/.exec(String(v == null ? '' : v));
+    if (!m) return '';
+    return '2026-' + ('0' + m[1]).slice(-2) + '-' + ('0' + m[2]).slice(-2);
+  }
+
+  function dateFromName(name) {
+    var m = /(\d{4})[-_.]?(\d{2})[-_.]?(\d{2})/.exec(String(name || ''));
+    if (m) return m[1] + '-' + m[2] + '-' + m[3];
+    return '';
+  }
+
+  function parseGeneric(matrix, kind, date) {
     var hr = -1;
     for (var i = 0; i < Math.min(matrix.length, 20); i++) {
       var j = (matrix[i] || []).map(String).join('|');
@@ -520,51 +662,98 @@
     var cCode = col(kind === 'inbound' ? /스타일 ?컬러코드|품번|SKU/i : /품번|스타일코드|SKU/i);
     var cQty = col(kind === 'inbound' ? /요청수량|수량/ : /재고|수량/);
     var cName = col(/상품명|품명/);
+    var noteCol = col(/비고|요청일|입고일/);
+    var storeCol = col(/매장명/);
     if (cCode < 0 || cQty < 0) throw new Error('품번/수량 열을 찾지 못했습니다.');
     var out = {};
     for (var r = hr + 1; r < matrix.length; r++) {
       var row = matrix[r] || [];
       var code = String(row[cCode] == null ? '' : row[cCode]).trim();
       if (!code) continue;
+      if (kind === 'inbound' && storeCol >= 0) {
+        var st = String(row[storeCol] == null ? '' : row[storeCol]).trim();
+        if (st && st.indexOf('성수') < 0) continue;   // 다른 매장 행 제외
+      }
       if (kind === 'inbound') code = code.replace(/-[^-]*$/, '');
       var qty = +String(row[cQty] == null ? 0 : row[cQty]).replace(/[^\d.-]/g, '');
       if (!isFinite(qty)) continue;
       out[code] = out[code] || { code: code, name: cName >= 0 ? String(row[cName] || '').trim() : '' };
-      if (kind === 'inbound') out[code].inQty = (out[code].inQty || 0) + qty;
-      else out[code].stock = (out[code].stock || 0) + qty;
+      if (kind === 'inbound') {
+        out[code].inQty = (out[code].inQty || 0) + qty;
+        var dt = noteDate(row[noteCol]) || date || '';
+        if (dt && (!out[code].inDate || dt < out[code].inDate)) out[code].inDate = dt;
+        if (!out[code].inName && cName >= 0) out[code].name = String(row[cName] || '').trim();
+      } else out[code].stock = (out[code].stock || 0) + qty;
     }
     return Object.keys(out).map(function (k) { return out[k]; });
   }
 
-  function handleFile(file, kind) {
+  /* 파일 1개 읽기 → 항목 배열 (Promise) */
+  function readFile(file, kind) {
     var lower = String(file.name || '').toLowerCase();
-    var read;
+    var date = dateFromName(file.name);
     if (/\.(xlsx|xls)$/.test(lower)) {
-      if (!global.XLSX) { MS.toast('엑셀 라이브러리가 없습니다.', 'bad'); return; }
-      read = file.arrayBuffer().then(function (buf) {
+      if (!global.XLSX) return Promise.reject(new Error('엑셀 라이브러리가 없습니다.'));
+      return file.arrayBuffer().then(function (buf) {
         var wb = XLSX.read(new Uint8Array(buf), { cellDates: false });
         var best = null;
         for (var i = 0; i < wb.SheetNames.length; i++) {
           var m = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[i]], { header: 1, raw: true, defval: '', blankrows: false });
           try {
-            var parsed = kind === 'b200' ? parseB200(m) : parseGeneric(m, kind);
+            var parsed = kind === 'b200' ? parseB200(m) : parseGeneric(m, kind, date);
             if (parsed.length && (!best || parsed.length > best.length)) best = parsed;
           } catch (e) { /* 다음 시트 */ }
         }
         if (!best) throw new Error('시트에서 해당 데이터를 찾지 못했습니다.');
         return best;
       });
-    } else {
-      read = file.text().then(function (text) {
-        var m = MS.parseDelimited(text);
-        return kind === 'b200' ? parseB200(m) : parseGeneric(m, kind);
-      });
     }
-    read.then(function (list) {
-      mergeItems(list);
-      MS.toast(file.name + ' 반영 · ' + list.length + '건', 'good');
-    }).catch(function (e) {
-      MS.toast('읽지 못했습니다: ' + e.message, 'bad');
+    return file.text().then(function (text) {
+      var m = MS.parseDelimited(text);
+      return kind === 'b200' ? parseB200(m) : parseGeneric(m, kind, date);
+    });
+  }
+
+  /* 여러 파일(여러 날 입고정보)을 날짜 순으로 합쳐 반영 */
+  function handleFiles(files, kind) {
+    var arr = [].slice.call(files || []);
+    if (!arr.length) return;
+    arr.sort(function (a, b) { return String(dateFromName(a.name)).localeCompare(String(dateFromName(b.name))); });
+    var merged = {}, failed = [], lastDate = '';
+    var chain = Promise.resolve();
+    arr.forEach(function (f) {
+      chain = chain.then(function () {
+        return readFile(f, kind).then(function (list) {
+          list.forEach(function (it) {
+            var cur = merged[it.code] = merged[it.code] || { code: it.code, name: it.name };
+            if (kind === 'inbound') {
+              cur.inQty = (cur.inQty || 0) + (it.inQty || 0);
+              if (it.inDate && (!cur.inDate || it.inDate < cur.inDate)) cur.inDate = it.inDate;
+            } else if (it.stock != null) {
+              cur.stock = (cur.stock || 0) + it.stock;
+            }
+            if (it.name && !cur.name) cur.name = it.name;
+          });
+          var d = dateFromName(f.name);
+          if (d && d > lastDate) lastDate = d;
+        }).catch(function (e) { failed.push(f.name + ': ' + e.message); });
+      });
+    });
+    chain.then(function () {
+      var list = Object.keys(merged).map(function (k) { return merged[k]; });
+      if (list.length) {
+        mergeItems(list);
+        if (kind === 'inbound') {
+          state.lastInbound = lastDate || new Date().toISOString().slice(0, 10);
+          save();
+        }
+      }
+      U.render();
+      if (list.length) {
+        MS.toast(arr.length + '개 파일 반영 · ' + list.length + '개 품번' +
+          (kind === 'inbound' && lastDate ? ' · 입고일 ' + lastDate : ''), 'good');
+      }
+      if (failed.length) MS.toast('일부 파일을 읽지 못했습니다: ' + failed[0], 'bad');
     });
   }
 
@@ -654,7 +843,7 @@
       if (!drop || !input) return;
       drop.addEventListener('click', function () { input.click(); });
       input.addEventListener('change', function () {
-        if (input.files && input.files[0]) handleFile(input.files[0], kind);
+        if (input.files && input.files.length) handleFiles(input.files, kind);
         input.value = '';
       });
       ['dragover', 'dragenter'].forEach(function (ev) {
@@ -664,7 +853,7 @@
         drop.addEventListener(ev, function (e) { e.preventDefault(); drop.classList.remove('over'); });
       });
       drop.addEventListener('drop', function (e) {
-        if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]) handleFile(e.dataTransfer.files[0], kind);
+        if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length) handleFiles(e.dataTransfer.files, kind);
       });
     });
 
@@ -674,4 +863,8 @@
   };
 
   U.state = function () { return state; };
+  /* 테스트용 — 입고/재고 행렬 파서와 파일명 날짜 */
+  U.parseInbound = function (matrix, date) { return parseGeneric(matrix, 'inbound', date); };
+  U.parseStock = function (matrix, date) { return parseGeneric(matrix, 'stock', date); };
+  U.dateFromName = dateFromName;
 })(window);

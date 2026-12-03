@@ -1,121 +1,280 @@
 #!/usr/bin/env python3
-"""조닝맵 시드 생성 — 11월 인스토어 플랜 조닝맵 문서 → 존별 상품명 텍스트
+"""조닝맵 시드 생성 — 11월 인스토어 플랜_조닝맵(공유용) PDF → 존별 상품 목록
 
 입력
-  work/zoning_doc_full.txt   11월 인스토어 플랜_조닝맵(공유용) 문서 텍스트
+  attachments/.../11월 인스토어 플랜_조닝맵(공유용)-*.pdf   (66페이지 원본)
+    --pdf <path> 로 직접 지정할 수 있다. 없으면 work/zoning_doc_full.txt 를 쓴다.
 출력
-  seongsuiro-system/data/zoning-seed.js          (내부 · 공개 저장소 제외)
-  seongsuiro-system/data/demo/zoning-demo.js     (공개용 데모 조닝)
+  data/zoning-seed.js          (내부 · 공개 저장소 제외)
+  data/demo/zoning-demo.js     (공개용 데모 조닝 — 가상 상품명)
 
-판매 RAW 의 상품명을 존별 상품명 텍스트에 부분 일치시켜 조닝별 매출을 계산한다.
-상품명이 두 개 이상 존에 걸리면 모호(multi)로 두고 집계에서 제외한다.
+PDF 는 표의 한 칸이 한 상품명이다. 칸 폭 때문에 이름이 여러 줄로 잘려 있으므로
+블록(칸) 단위로 읽어 줄바꿈을 이어 붙인다. 상품명은
+  [태그] ... 상품명 [컬러]
+형태이고, 태그·컬러를 분리해 name / color / tags 로 저장한다.
+
+매칭(js/zoning.js)은 이 구조화된 목록을 쓴다:
+  1) 상품명+컬러 완전 일치 → 2) 상품명 일치(컬러 무시) → 3) 성별로 후보 존 압축
+  → 4) 유사도(바이그램) 보조 매칭.
 """
-import sys, json, re, collections, datetime, os
+import sys, os, json, re, collections, datetime, unicodedata
 
-DOC = sys.argv[1] if len(sys.argv) > 1 else 'work/zoning_doc_full.txt'
-OUT = sys.argv[2] if len(sys.argv) > 2 else 'seongsuiro-system/data/zoning-seed.js'
-DEMO_OUT = 'seongsuiro-system/data/demo/zoning-demo.js'
 
-HEADER = re.compile(r'\|\s*([^\n|]+?)\s*$')
-CODE = re.compile(r'^((?:VP|M[1-5]|W[1-6]|F[1-2]))\s*:\s*(.+)$')
+def nfc(s):
+    return unicodedata.normalize('NFC', s)
 
-# 문서의 존 이름 → (id, 표시 이름, 성별)
-# 순서가 중요: 더 긴 이름을 먼저 비교한다.
-ZONE_TABLE = [
-    ('BALMACAAN COAT & VICTORIA WOOL', 'm1-coat', 'M1 : BALMACAAN COAT & VICTORIA WOOL', '남성', 'M1'),
-    ('ESSENTIAL DENIM (& LEATHER JACKETS)', 'm4-den', 'M4 : ESSENTIAL DENIM', '남성', 'M4'),
-    ('CONTEMPORARY FORMAL', 'f2-cf', 'F2 : CONTEMPORARY FORMAL', '우먼', 'F2'),
-    ('ESSENTIAL FORMAL', 'f2-ef', 'F2 : ESSENTIAL FORMAL', '우먼', 'F2'),
-    ('SOFT GRANOLRA GIRL', 'w3-sg', 'W3 : SOFT GRANOLRA GIRL', '우먼', 'W3'),
-    ('WORK WEAR 1', 'm2-ww1', 'M2 : WORK WEAR 1', '남성', 'M2'),
-    ('WORK WEAR 2', 'm2-ww2', 'M2 : WORK WEAR 2', '남성', 'M2'),
-    ('WORK WEAR', 'm2-ww', 'M2 : WORK WEAR', '남성', 'M2'),
-    ('NEO GRUNGE', 'm3-ng', 'M3 : NEO GRUNGE', '남성', 'M3'),
-    ('ESSENTIAL DENIM', 'm4-den', 'M4 : ESSENTIAL DENIM', '남성', 'M4'),
-    ('NEW BASIC', 'm5-nb', 'M5 : NEW BASIC', '남성', 'M5'),
-    ('DOWNTOWN GIRL', 'w2-dg', 'W2 : DOWNTOWN GIRL', '우먼', 'W2'),
-    ('ESSENTIAL KNIT', 'w2-knit', 'W2 : ESSENTIAL KNIT', '우먼', 'W2'),
-    ('ESSTENTIAL KNIT', 'w2-knit', 'W2 : ESSENTIAL KNIT', '우먼', 'W2'),
-    ('CITY WORKERS', 'f1-cw', 'F1 : CITY WORKERS', '우먼', 'F1'),
-    ('CORPORATE GIRL', 'f1-cg', 'F1 : CORPORATE GIRL', '우먼', 'F1'),
-    ('PLUS LINE', 'f1-plus', 'F1 : PLUS LINE', '우먼', 'F1'),
-    ('WASHABLE KNIT', 'f2-wk', 'F2 : WASHABLE KNIT', '우먼', 'F2'),
-    ('BASIC ZONE', 'w4-basic', 'W4 : BASIC ZONE', '우먼', 'W4'),
-    ('GIRLISH PUNK', 'w5-gp', 'W5 : GIRLISH PUNK', '우먼', 'W5'),
-    ('CITY LEISURE', 'vp', 'VP : CITY LEISURE', '공용', 'VP'),
-    ('ALESSANDRO', 'm1-al', 'M1 : ALESSANDRO', '남성', 'M1'),
-    ('Heliot Emil', 'f1-he', 'F1 : Heliot Emil', '남성', 'F1'),
-    ('UTILITY', 'vp-ut', 'VP : UTILITY', '남성', 'VP'),
-    ('POET GIRL', 'vp-poet', 'VP : POET GIRL', '우먼', 'VP'),
+
+def find_pdf():
+    for arg in sys.argv[1:]:
+        if arg.lower().endswith('.pdf') and os.path.exists(arg):
+            return arg
+    # 파일명이 NFD(자모 분리)로 저장된 경우가 있어 디렉터리를 직접 훑는다.
+    for base in ('attachments', 'work', 'downloads'):
+        if not os.path.isdir(base):
+            continue
+        for day in sorted(os.listdir(base), reverse=True):
+            d = os.path.join(base, day)
+            if not os.path.isdir(d):
+                continue
+            for fn in os.listdir(d):
+                name = nfc(fn)
+                if name.lower().endswith('.pdf') and '조닝맵' in name:
+                    return os.path.join(d, fn)
+    return ''
+
+
+# 존 메타데이터 — 코드, 표시 이름, 성별, 종류, 카테고리, 용량, 비고
+# kind: vp(입구 고정) / focus(전면) / base(기본 벽장) / cash(계산대)
+ZONE_META = {
+    'vp':       ('VP', 'CITY LEISURE', '공용', 'vp', ['아우터', '스웻·후드', '팬츠', '니트·가디건', '셔츠·블라우스'], 6, '입구 VP · 11월 고정 레이아웃'),
+    'vp-ut':    ('VP', 'UTILITY', '남성', 'vp', ['아우터', '팬츠'], 4, '입구 VP · 유틸리티 고정'),
+    'vp-poet':  ('VP', 'POET GIRL', '우먼', 'vp', ['아우터', '원피스·스커트', '니트·가디건'], 4, '우먼 VP · 고정'),
+    'm1-al':    ('M1', 'ALESSANDRO', '남성', 'focus', ['아우터', '니트·가디건', '셔츠·블라우스'], 10, '컨템포러리'),
+    'm1-coat':  ('M1', 'BALMACAAN COAT & VICTORIA WOOL', '남성', 'base', ['아우터', '니트·가디건'], 10, '코트·울'),
+    'm2-ww1':   ('M2', 'WORK WEAR 1', '남성', 'base', ['아우터', '셔츠·블라우스', '팬츠', '데님'], 12, '워크웨어'),
+    'm2-ww2':   ('M2', 'WORK WEAR 2', '남성', 'base', ['아우터', '스웻·후드', '니트·가디건'], 10, ''),
+    'm3-ng':    ('M3', 'NEO GRUNGE', '남성', 'focus', ['아우터', '스웻·후드', '데님'], 8, ''),
+    'm4-den':   ('M4', 'ESSENTIAL DENIM', '남성', 'base', ['데님', '팬츠'], 8, ''),
+    'm5-nb':    ('M5', 'NEW BASIC', '남성', 'base', ['니트·가디건', '티셔츠', '이너웨어'], 10, ''),
+    'f1-he':    ('F1', 'Heliot Emil', '남성', 'focus', ['아우터', '니트·가디건', '팬츠'], 6, '컬래버'),
+    'f1-plus':  ('F1', 'PLUS LINE', '우먼', 'base', ['아우터', '니트·가디건', '팬츠'], 8, '플러스 사이즈'),
+    'f1-cw':    ('F1', 'CITY WORKERS', '우먼', 'base', ['아우터', '셔츠·블라우스', '팬츠'], 10, ''),
+    'f1-cg':    ('F1', 'CORPORATE GIRL', '우먼', 'base', ['아우터', '니트·가디건', '팬츠'], 6, '도면·조닝맵 모두 상품 목록 없음(스타일링 섹션)'),
+    'f2-wk':    ('F2', 'WASHABLE KNIT', '우먼', 'base', ['니트·가디건'], 6, ''),
+    'f2-cf':    ('F2', 'CONTEMPORARY FORMAL', '우먼', 'base', ['아우터', '원피스·스커트', '셔츠·블라우스'], 10, ''),
+    'f2-ef':    ('F2', 'ESSENTIAL FORMAL', '우먼', 'base', ['셔츠·블라우스', '팬츠', '니트·가디건'], 10, ''),
+    'w1-cl':    ('W1', 'CITY LEISURE', '우먼', 'focus', ['아우터', '스웻·후드', '팬츠'], 8, ''),
+    'w2-dg':    ('W2', 'DOWNTOWN GIRL', '우먼', 'base', ['아우터', '니트·가디건'], 8, ''),
+    'w2-knit':  ('W2', 'ESSENTIAL KNIT', '우먼', 'base', ['니트·가디건'], 8, ''),
+    'w3-sg':    ('W3', 'SOFT GRANOLA GIRL', '우먼', 'focus', ['아우터', '스웻·후드', '팬츠'], 10, '다운·후리스'),
+    'w4-basic': ('W4', 'BASIC ZONE', '우먼', 'base', ['티셔츠', '스웻·후드', '팬츠', '이너웨어'], 10, ''),
+    'w5-gp':    ('W5', 'GIRLISH PUNK', '우먼', 'focus', ['아우터', '원피스·스커트', '니트·가디건'], 8, ''),
+    'w6-den':   ('W6', 'ESSENTIAL DENIM', '우먼', 'base', ['데님', '원피스·스커트'], 8, ''),
+    'w-cotton': ('', 'COTTON OUTER & COTTON PANTS', '우먼', 'base', ['아우터', '팬츠'], 8, '축소 존'),
+}
+
+ZONE_ORDER = ['vp', 'vp-ut', 'vp-poet', 'm1-al', 'm1-coat', 'm2-ww1', 'm2-ww2', 'm3-ng',
+              'm4-den', 'm5-nb', 'f1-he', 'f1-plus', 'f1-cw', 'f1-cg', 'f2-wk', 'f2-cf',
+              'f2-ef', 'w1-cl', 'w2-dg', 'w2-knit', 'w3-sg', 'w4-basic', 'w5-gp',
+              'w6-den', 'w-cotton']
+
+HEADER = re.compile(r'\|\s*([^|]+)$')
+
+# 헤더 문자열 → 존 id. 위에서부터 먼저 맞는 것을 쓴다.
+HEADER_MAP = [
+    (re.compile(r'^VP\s*:\s*CITY\s*LEISURE', re.I), 'vp'),
+    (re.compile(r'^VP\s*:\s*UTILITY', re.I), 'vp-ut'),
+    (re.compile(r'^VP\s*:\s*POET\s*GIRL', re.I), 'vp-poet'),
+    (re.compile(r'^M1\s*:\s*ALESSANDRO', re.I), 'm1-al'),
+    (re.compile(r'^M1\s*:\s*BALMACAAN', re.I), 'm1-coat'),
+    (re.compile(r'^M2\s*:\s*WORK\s*WEAR\s*1', re.I), 'm2-ww1'),
+    (re.compile(r'^M2\s*:\s*WORK\s*WEAR\s*2', re.I), 'm2-ww2'),
+    (re.compile(r'^M2\s*:\s*WORK\s*WEAR\s*$', re.I), ''),        # 구분 페이지 — 상품 없음
+    (re.compile(r'^M3\s*:\s*NEO', re.I), 'm3-ng'),
+    (re.compile(r'^M4\s*:\s*ESSENTIAL\s*DENIM', re.I), 'm4-den'),
+    (re.compile(r'^M5\s*:\s*NEW', re.I), 'm5-nb'),
+    (re.compile(r'^F1\s*:\s*HELIOT', re.I), 'f1-he'),
+    (re.compile(r'^F1\s*:\s*PLUS', re.I), 'f1-plus'),
+    (re.compile(r'^F1\s*:\s*CITY\s*WORKERS', re.I), 'f1-cw'),
+    (re.compile(r'^F1\s*:\s*CORPORATE', re.I), 'f1-cg'),
+    (re.compile(r'^F2\s*:\s*WASHABLE', re.I), 'f2-wk'),
+    (re.compile(r'^F2\s*:\s*CONTEMPORARY', re.I), 'f2-cf'),
+    (re.compile(r'^F2\s*:\s*ESSENTIAL\s*FORMAL', re.I), 'f2-ef'),
+    (re.compile(r'^W1\s*:\s*CITY', re.I), 'w1-cl'),
+    (re.compile(r'^W2\s*:\s*DOWNTOWN', re.I), 'w2-dg'),
+    (re.compile(r'^W2\s*:\s*ES+TENTIAL\s*KNIT', re.I), 'w2-knit'),
+    (re.compile(r'^W3\s*:\s*SOFT', re.I), 'w3-sg'),
+    (re.compile(r'^W4\s*:\s*BASIC', re.I), 'w4-basic'),
+    (re.compile(r'^W5\s*:\s*GIRLISH', re.I), 'w5-gp'),
+    (re.compile(r'^W6\s*:\s*ESSENTIAL\s*DENIM', re.I), 'w6-den'),
+    (re.compile(r'^COTTON\s*OUTER', re.I), 'w-cotton'),
 ]
 
-ZONE_ORDER = ['vp', 'vp-ut', 'vp-poet', 'm1-al', 'm1-coat', 'm2-ww', 'm2-ww1', 'm2-ww2',
-              'm3-ng', 'm4-den', 'm5-nb', 'f1-he', 'f1-plus', 'f1-cw', 'f1-cg',
-              'f2-wk', 'f2-cf', 'f2-ef', 'w1-cl', 'w2-dg', 'w2-knit', 'w3-sg',
-              'w4-basic', 'w5-gp', 'w6-den', 'w-cotton']
+SKIP_BLOCK = re.compile(r'IN-STORE\s*PLAN\s*GUIDE|오프라인사업실|VMD팀')
+MARKER_ONLY = re.compile(r'^(특점|Large|축소|Small|\d+)$')
+SECTION_ONLY = re.compile(r'^(카토준\s*스타일링|플러스\s*라인\s*니트|함께\s*매치.*|기타.*)$')
 
 
-def canon(header):
-    """문서의 존 헤더 → (id, 표시 이름, 성별)"""
-    n = re.sub(r'\s+', ' ', header).strip()
-    n = re.sub(r'\s*(Large|특점|축소)\s*$', '', n).strip()
-    n = re.sub(r'\s*\(\)\s*$', '', n).strip()
-    m = CODE.match(n)
+def clean_block(t):
+    t = t.replace('\n', '')
+    t = re.sub(r'\s+', ' ', t).strip()
+    return t
+
+
+def zone_of_header(text):
+    m = HEADER.search(text.strip())
     if not m:
-        if n.startswith('COTTON OUTER'):
-            return 'w-cotton', 'COTTON OUTER & COTTON PANTS', '우먼'
         return None
-    code, rest = m.group(1), m.group(2).strip()
-    for base, zid, name, gender, _pfx in ZONE_TABLE:
-        if rest.startswith(base):
-            # 같은 이름이 남성/우먼에 모두 있는 존 구분
-            if base == 'CITY LEISURE':
-                if code == 'VP':
-                    return 'vp', 'VP : CITY LEISURE', '공용'
-                if code == 'W1':
-                    return 'w1-cl', 'W1 : CITY LEISURE', '우먼'
-            if base == 'ESSENTIAL DENIM' and code == 'W6':
-                return 'w6-den', 'W6 : ESSENTIAL DENIM', '우먼'
-            if base == 'ESSENTIAL KNIT' and code.startswith('W'):
-                return 'w2-knit', 'W2 : ESSENTIAL KNIT', '우먼'
-            return zid, name, gender
+    body = re.sub(r'\s+', ' ', m.group(1)).strip()
+    body = re.sub(r'\s*\((?:Large|특점|축소)\)\s*$', '', body).strip()
+    for rx, zid in HEADER_MAP:
+        if rx.search(body):
+            return zid
     return None
 
 
-def norm(s):
-    return re.sub(r'\s+', '', s)
+def split_merged(text):
+    """한 칸에 두 상품이 붙어 나온 경우를 나눈다.
+
+    '우먼즈 페이크 퍼 하이 넥 재킷 [웜 그레이][한소희 PICK] 우먼즈 슬림 핏 셔츠 [화이트]'
+    → 두 개의 상품명
+    """
+    parts = []
+    rest = text
+    while True:
+        m = re.search(r'\](?=\[[^\]]{1,16}\]\s*[가-힣A-Za-z])', rest)
+        if not m:
+            parts.append(rest)
+            break
+        cut = m.start() + 1
+        parts.append(rest[:cut])
+        rest = rest[cut:]
+    return [p.strip() for p in parts if p.strip()]
 
 
-def parse_doc(text):
-    sections = []
+TAG_RX = re.compile(r'^\s*\[([^\]]*)\]\s*')
+
+
+def parse_item(text):
+    """상품명 문자열 → {name, color, tags}"""
+    t = text.strip()
+    tags = []
+    while True:
+        m = TAG_RX.match(t)
+        if not m:
+            break
+        # 뒤에 상품명이 남아 있을 때만 태그로 본다(상품명 자체가 [..] 인 경우 방지)
+        if len(t) - m.end() < 4:
+            break
+        tags.append(m.group(1).strip())
+        t = t[m.end():].strip()
+    color = ''
+    m = re.search(r'\[([^\[\]]{1,24})\]\s*$', t)
+    if m and m.start() >= 2:
+        color = m.group(1).strip()
+        t = t[:m.start()].strip()
+    name = re.sub(r'\s+', ' ', t).strip()
+    name = name.replace('[', '').replace(']', '').strip()
+    if len(name) < 2:
+        return None
+    return {'name': name, 'color': color, 'tags': tags}
+
+
+def extract_pdf(path):
+    import pymupdf
+    doc = pymupdf.open(path)
+    zones = collections.OrderedDict()
+    cur = None
+    pages = {}
+    for pi, page in enumerate(doc):
+        blocks = page.get_text('blocks')
+        blocks.sort(key=lambda b: (round(b[1] / 4), round(b[0])))   # 행 우선, 같은 행은 왼쪽부터
+        for b in blocks:
+            txt = clean_block(b[4])
+            if not txt:
+                continue
+            if '|' in txt[:80]:
+                zid = zone_of_header(txt)
+                if zid is not None:
+                    cur = zid or None
+                    if cur:
+                        zones.setdefault(cur, {'items': [], 'pages': set()})
+                        zones[cur]['pages'].add(pi + 1)
+                    continue
+            if SKIP_BLOCK.search(txt):
+                continue
+            if cur is None:
+                continue
+            if MARKER_ONLY.match(txt) or SECTION_ONLY.match(txt):
+                continue
+            for part in split_merged(txt):
+                it = parse_item(part)
+                if not it:
+                    continue
+                it['page'] = pi + 1
+                zones[cur]['items'].append(it)
+    return zones
+
+
+def extract_doc_text(path):
+    """PDF 가 없을 때 쓰는 보조 경로 — 문서 텍스트 덤프에서 상품명 줄을 모은다."""
+    text = open(path, encoding='utf-8').read()
+    zones = collections.OrderedDict()
     cur = None
     for line in text.split('\n'):
-        ls = line.strip().lstrip('\ufeff')
-        m = HEADER.search(ls)
-        part = m.group(1).strip() if m else ''
-        if m and (':' in part or part.upper().startswith('COTTON')):
-            cur = {'zone': canon(part), 'buf': []}
-            sections.append(cur)
-        elif cur is not None:
-            cur['buf'].append(line)
-    zones = collections.OrderedDict()
-    for s in sections:
-        if not s['zone']:
+        ls = line.strip()
+        if not ls:
             continue
-        zid, name, gender = s['zone']
-        rec = zones.setdefault(zid, {'id': zid, 'name': name, 'gender': gender, 'buf': []})
-        rec['buf'].append('\n'.join(s['buf']))
+        if ls.startswith('|'):
+            zid = zone_of_header(ls)
+            if zid is not None:
+                cur = zid or None
+                if cur:
+                    zones.setdefault(cur, {'items': [], 'pages': set()})
+            continue
+        if cur is None or SKIP_BLOCK.search(ls) or MARKER_ONLY.match(ls):
+            continue
+        m = re.search(r'(\[[^\]]*\][^\[\]]*\[[^\]]*\])\s*$', ls)
+        if not m:
+            continue
+        it = parse_item(m.group(1))
+        if it:
+            zones[cur]['items'].append(it)
+    return zones
+
+
+def build_zones(raw):
     out = []
     for zid in ZONE_ORDER:
-        if zid not in zones:
+        if zid not in raw:
             continue
-        z = zones[zid]
-        out.append({'id': z['id'], 'name': z['name'], 'gender': z['gender'],
-                    'text': norm(' '.join(z['buf']))})
+        code, name, gender, kind, cats, cap, note = ZONE_META[zid]
+        items = raw[zid]['items']
+        seen, uniq = set(), []
+        for it in items:
+            key = (it['name'], it['color'])
+            if key in seen:
+                continue
+            seen.add(key)
+            uniq.append({'name': it['name'], 'color': it['color'], 'tags': it['tags']})
+        products = []
+        for it in uniq:
+            if it['name'] not in products:
+                products.append(it['name'])
+        # 표시 라벨: 'NEO GRUNGE (M3)'
+        label = name + (' (' + code + ')' if code else '')
+        out.append({
+            'id': zid, 'code': code, 'name': name, 'label': label,
+            'gender': gender, 'kind': kind, 'cats': cats, 'cap': cap, 'note': note,
+            'fixed': kind == 'vp',
+            'pages': sorted(raw[zid]['pages']),
+            'itemCount': len(uniq), 'products': products,
+            'items': uniq,
+        })
     return out
 
 
-def build_demo():
+def build_demo(zones):
     """데모 판매·VM 데이터에서 가상의 조닝맵을 만든다 (공개 저장소용)."""
     def load(path, var):
         src = open(path, encoding='utf-8').read()
@@ -124,61 +283,89 @@ def build_demo():
 
     sales = load('seongsuiro-system/data/demo/sales-demo.js', 'SEONGSUIRO_SEED')
     vm = load('seongsuiro-system/data/demo/vm-demo.js', 'SEONGSUIRO_VM')
-    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-
-    # 카테고리 판정은 앱과 같은 규칙을 쓰기 어렵기 때문에 VM 아이템의 item 값을 쓴다.
     by_code = {}
     for it in vm.get('items', []):
-        by_code[it['code']] = it
-    zones = []
-    for z in vm.get('zones', []):
-        zones.append({'id': z['id'], 'name': z['name'], 'gender': z['gender'], 'text': ''})
+        by_code[it.get('code')] = it
     texts = collections.defaultdict(list)
-    for st in sales.get('styles', []):
+    zones = vm.get('zones', [])
+    for si, st in enumerate(sales.get('styles', [])):
         code, name = st[0], st[1]
         it = by_code.get(code) or {}
         cat = it.get('item') or ''
-        gender = '남성' if '우먼' not in (it.get('gender') or '') + st[2] else '우먼'
-        pick = None
-        for z in vm.get('zones', []):
-            if z['gender'] not in ('공용', gender):
-                continue
-            if cat and cat in z['cats']:
-                pick = z['id']
-                if z['kind'] == 'base':
-                    break
+        gender = '우먼' if '우먼' in ((it.get('gender') or '') + (st[2] or '')) else '남성'
+        cands = [z for z in zones
+                 if z['gender'] in ('공용', gender) and cat and cat in z['cats']]
+        if not cands:
+            cands = [z for z in zones if z['gender'] in ('공용', gender)] or zones[:1]
+        pick = cands[si % len(cands)]['id'] if cands else None
         if not pick:
-            pick = vm['zones'][0]['id'] if vm.get('zones') else 'vp'
-        texts[pick].append(norm(name))
+            continue
+        m = re.match(r'^\s*((?:\[[^\]]*\]\s*)*)(.+?)\s*(\[[^\]]*\]\s*)?$', name)
+        body = m.group(2) if m else name
+        texts[pick].append({'name': body, 'color': (m.group(3) or '').strip(' []'), 'tags': []})
+
     out = []
-    for z in zones:
-        out.append({'id': z['id'], 'name': z['name'], 'gender': z['gender'],
-                    'text': ''.join(texts.get(z['id'], []))})
+    for z in vm.get('zones', []):
+        items, seen = [], set()
+        for it in texts.get(z['id'], []):
+            k = (it['name'], it['color'])
+            if k in seen:
+                continue
+            seen.add(k)
+            items.append(it)
+        products = []
+        for it in items:
+            if it['name'] not in products:
+                products.append(it['name'])
+        code = z['name'].split(' : ')[0] if ' : ' in z['name'] else ''
+        nm = z['name'].split(' : ')[-1]
+        out.append({
+            'id': z['id'], 'code': code,
+            'name': nm, 'label': nm + (' (' + code + ')' if code else ''),
+            'gender': z['gender'], 'kind': z.get('kind', 'base'),
+            'cats': z.get('cats', []), 'cap': z.get('cap', 8), 'note': z.get('note', ''),
+            'fixed': z.get('kind') == 'vp',
+            'pages': [], 'itemCount': len(items), 'products': products, 'items': items,
+        })
     return out
 
 
 def main():
-    text = open(DOC, encoding='utf-8').read()
-    zones = parse_doc(text)
+    pdf = find_pdf()
+    if pdf:
+        raw = extract_pdf(pdf)
+        source = os.path.basename(nfc(pdf))
+    else:
+        doc = 'work/zoning_doc_full.txt'
+        raw = extract_doc_text(doc)
+        source = doc
+    zones = build_zones(raw)
+    total_items = sum(z['itemCount'] for z in zones)
     payload = {
         'meta': {
-            'source': '11월 인스토어 플랜_조닝맵(공유용) · 존별 상품명',
+            'source': '11월 인스토어 플랜_조닝맵(공유용) — ' + source,
             'generatedAt': datetime.datetime.now().strftime('%Y-%m-%d %H:%M'),
             'zoneCount': len(zones),
+            'itemCount': total_items,
+            'fixedZones': [z['id'] for z in zones if z['fixed']],
         },
         'zones': zones,
     }
     body = json.dumps(payload, ensure_ascii=False, separators=(',', ':'))
-    open(OUT, 'w', encoding='utf-8').write(
-        '/* 조닝맵 시드 — 존별 상품명 텍스트 (build_zoning_seed.py). 내부 자료. */\n'
+    open('seongsuiro-system/data/zoning-seed.js', 'w', encoding='utf-8').write(
+        '/* 조닝맵 시드 — 존별 상품 목록 (build_zoning_seed.py). 내부 자료. */\n'
         'window.SEONGSUIRO_ZONING = window.SEONGSUIRO_ZONING || ' + body + ';\n')
-    print('zones', len(zones), 'chars', sum(len(z['text']) for z in zones), 'bytes', len(body.encode()))
-    print(' / '.join(z['name'] for z in zones))
+    print('zones', len(zones), 'items', total_items, 'products', sum(len(z['products']) for z in zones),
+          'bytes', len(body.encode()), 'source', source)
+    for z in zones:
+        print('  %-10s %-34s %3d개 상품 / %3d 컬러  p.%s' %
+              (z['id'], z['label'], len(z['products']), z['itemCount'], z['pages']))
 
-    demo = build_demo()
-    body2 = json.dumps({'meta': {'source': '데모 조닝맵 (가상)', 'zoneCount': len(demo)}, 'zones': demo},
-                       ensure_ascii=False, separators=(',', ':'))
-    open(DEMO_OUT, 'w', encoding='utf-8').write(
+    demo = build_demo(zones)
+    body2 = json.dumps({'meta': {'source': '데모 조닝맵 (가상)', 'zoneCount': len(demo),
+                                 'itemCount': sum(z['itemCount'] for z in demo), 'fixedZones': []},
+                        'zones': demo}, ensure_ascii=False, separators=(',', ':'))
+    open('seongsuiro-system/data/demo/zoning-demo.js', 'w', encoding='utf-8').write(
         '/* 데모 조닝맵 — 실데이터가 없을 때만 사용됩니다. */\n'
         'window.SEONGSUIRO_ZONING = window.SEONGSUIRO_ZONING || ' + body2 + ';\n')
     print('demo zones', len(demo), 'bytes', len(body2.encode()))

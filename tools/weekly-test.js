@@ -8,7 +8,10 @@ function load(p) { delete require.cache[require.resolve(p)]; require(p); }
 load(path.join(root, 'data/sales-seed.js'));
 load(path.join(root, 'data/vm-data.js'));
 load(path.join(root, 'data/zoning-seed.js'));
+load(path.join(root, 'data/floorplan-data.js'));
 load(path.join(root, 'js/engine.js'));
+load(path.join(root, 'js/zoning.js'));
+load(path.join(root, 'js/floorplan.js'));
 load(path.join(root, 'js/weekly.js'));
 
 const MS = global.MS;
@@ -43,12 +46,24 @@ check('상품군 합 = 성별 매출', (() => {
 
 check('조닝 시드 로드', !!(global.SEONGSUIRO_ZONING && global.SEONGSUIRO_ZONING.zones.length >= 20),
   global.SEONGSUIRO_ZONING ? global.SEONGSUIRO_ZONING.zones.length + '개 존' : '없음');
-check('조닝 매칭률 70% 이상', res.latest.coverage > 0.7, MS.pct(res.latest.coverage));
+check('조닝 매칭률 80% 이상 (개선 후)', res.latest.coverage > 0.8, MS.pct(res.latest.coverage));
+check('상품 매칭률 62% 이상', res.meta.styleZoneMatched / res.meta.styleCount > 0.62,
+  res.meta.styleZoneMatched + '/' + res.meta.styleCount);
 check('조닝 행 20개 이상', res.zoneRows.length >= 20, res.zoneRows.length);
-const w1 = res.zoneRows.filter(z => z.name === 'W1 : CITY LEISURE')[0];
-check('W1 최신 주 매출', w1 && Math.abs(man(w1.latest) - 2452) <= 2, w1 ? man(w1.latest) + '만' : '없음');
+check('존 표시 = 이름 + 코드', res.zoneRows.filter(z => z.code).every(z => / \([A-Z]{1,2}\d?\)$/.test(z.name)) &&
+  res.zoneRows.some(z => z.name === 'NEO GRUNGE (M3)') && res.zoneRows.some(z => z.name === 'CITY LEISURE (VP)'),
+  res.zoneRows.slice(0, 3).map(z => z.name).join(' / '));
+const w1 = res.zoneRows.filter(z => z.id === 'w1-cl')[0];
+check('W1 CITY LEISURE 최신 주 매출', w1 && Math.abs(man(w1.latest) - 2452) <= 2, w1 ? man(w1.latest) + '만' : '없음');
 const vp = res.zoneRows.filter(z => z.id === 'vp')[0];
 check('VP 시티레저 매칭', vp && man(vp.latest) > 2000, vp ? man(vp.latest) + '만' : '없음');
+check('VP 고정 존 3개', (res.meta.fixedZones || []).length === 3, (res.meta.fixedZones || []).join(' / '));
+check('조닝 재고 합계', res.zoneRows.some(z => z.stock > 0 && z.stockItems > 0),
+  res.zoneRows.filter(z => z.stock).slice(0, 2).map(z => z.name + ' ' + z.stock + '개').join(' / '));
+check('매칭 품질 집계', res.meta.matchQuality && res.meta.matchQuality.exact > 1000,
+  JSON.stringify(res.meta.matchQuality));
+check('모호·미등록 구분', res.meta.ambiguous > 0 && res.meta.notInMap > 0,
+  '모호 ' + res.meta.ambiguous + ' · 미등록 ' + res.meta.notInMap);
 
 check('조닝 성장 기여 3개 이상', res.movers.zoneGrowth.filter(z => z.delta > 0).length >= 3);
 check('급증 상품 존재', res.movers.up.length >= 3, res.movers.up.length);
@@ -63,11 +78,18 @@ check('우선순위 1·2·3순위', pr.length === 3 && pr[0].rank === 1 && pr[2]
 check('1순위 실행안', pr[0].zones.length >= 3 && /성장|신규|유지|둔화/.test(pr[0].zones[0].action), pr[0].zones[0].action);
 check('진열 형태 추천', pr[0].zones[0].items.length > 0 && !!pr[0].zones[0].items[0].form,
   pr[0].zones[0].items[0] ? pr[0].zones[0].items[0].form + ' · ' + pr[0].zones[0].items[0].method : '');
+var pi = pr[0].zones[0].items[0];
+check('진열 추천에 재고 수량', !!pi.stockText && /재고/.test(pi.stockText), pi.stockText);
+check('진열 추천에 도면 전개 위치', !!pi.place && /행잉|폴딩|테이블|선반|계산대/.test(pi.place), pi.place);
+check('재고 상태 5단계', ['risk', 'low', 'ok', 'over', 'none', 'out', 'plain'].indexOf(MS.Weekly.stockState({ stock: 3, cover: 1.2 }).key) >= 0,
+  MS.Weekly.stockState({ stock: 3, cover: 1.2 }).label);
 
 const text = MS.Weekly.reportText(res, pr);
 check('보고 요약 길이', text.length > 300, text.length + '자');
 check('보고 요약 항목', ['주간 매출 요약', '조닝 매출 성장 TOP3', '급증 품번', '급락', '차주 우선순위', '매칭'].every(k => text.indexOf(k) >= 0));
 check('보고 요약에 최신 주차', text.indexOf('11/23주') >= 0);
+check('보고 요약에 매칭 품질·VP 고정', /복수 조닝 중복/.test(text) && /VP 고정 레이아웃/.test(text));
+check('보고 요약에 재고 수량', /재고 \d+개/.test(text));
 
 console.log('');
 console.log(failed ? 'FAILED ' + failed : 'ALL PASS');

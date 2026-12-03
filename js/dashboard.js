@@ -397,14 +397,23 @@
     var rows = a.topStyles.slice(0, 15).slice().sort(function (x, y) {
       return state.topMode === 'qty' ? y.qty - x.qty : y.revenue - x.revenue;
     });
-    var maxRev = rows.reduce(function (m, r) { return Math.max(m, Math.abs(r.revenue)); }, 1);
-    var html = '<thead><tr><th class="num">#</th><th>상품</th><th>카테고리</th><th class="num">판매</th><th class="num">매출</th><th class="num">평균가</th><th class="num">할인</th></tr></thead><tbody>';
+    /* 재고 수량 — VM 데이터(업로드 포함)에서 품번으로 찾는다 */
+    var vmItems = (MS.VM && MS.VM.allItems) ? MS.VM.allItems(global.SEONGSUIRO_VM && global.SEONGSUIRO_VM.items) : [];
+    var vmBy = {};
+    vmItems.forEach(function (it) { vmBy[it.code] = it; });
+    var html = '<thead><tr><th class="num">#</th><th>상품</th><th>카테고리</th><th class="num">판매</th><th class="num">매출</th><th class="num">재고</th><th class="num">평균가</th><th class="num">할인</th></tr></thead><tbody>';
     rows.forEach(function (r, i) {
+      var it = vmBy[r.code] || {};
+      var stock = it.stock != null ? it.stock : null;
+      var cover = stock != null ? (it.s2w > 0 ? stock / (it.s2w / 2) : (r.qty > 0 ? stock / (r.qty / 4.3) : null)) : null;
+      var st = MS.Weekly && MS.Weekly.stockState ? MS.Weekly.stockState({ stock: stock, cover: cover })
+        : { key: stock == null ? 'none' : 'plain', text: stock == null ? '재고 —' : '재고 ' + MS.num(stock) + '개' };
       html += '<tr><td class="num sub">' + (i + 1) + '</td>' +
         '<td><div class="nm">' + esc(r.name) + '</div><div class="sub">' + esc(r.code) + ' · ' + esc(r.gender) + '</div></td>' +
         '<td><span class="tag">' + esc(r.category) + '</span></td>' +
         '<td class="num">' + MS.num(r.qty) + '</td>' +
         '<td class="num">' + MS.wonShort(r.revenue) + '</td>' +
+        '<td class="num ' + st.key + '">' + (stock != null ? '<b>' + MS.num(stock) + '개</b>' : '<span class="sub">미입력</span>') + '</td>' +
         '<td class="num">' + MS.num(r.price) + '</td>' +
         '<td class="num">' + (r.discount > 0.005 ? MS.pct(r.discount, 0) : '-') + '</td></tr>';
     });

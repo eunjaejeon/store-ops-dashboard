@@ -65,6 +65,7 @@ waitReady().then(() => {
   check('추천 카드', qa('#recGrid .rec').length >= 4, qa('#recGrid .rec').length);
   check('히트맵 행', qa('#heatTable tbody tr').length >= 4, qa('#heatTable tbody tr').length);
   check('상위 상품 표', qa('#topTable tbody tr').length >= 10, qa('#topTable tbody tr').length);
+  check('상위 상품 재고 수량', /재고|미입력/.test(q('#topTable').textContent) && /재고/.test(q('#topTable thead').textContent), '');
   check('데이터 정보', qa('#dataList .row').length >= 6);
 
   // 주간 조닝 추이
@@ -130,6 +131,20 @@ waitReady().then(() => {
   check('보고 요약에 조닝·품번', /조닝 매출 성장 TOP3/.test(q('#vmReport').textContent) && /급락/.test(q('#vmReport').textContent));
   const firstZone = q('#vmZones .zone-card').textContent;
   check('존 카드 내용', /VP|M1|M2/.test(firstZone), firstZone.slice(0, 48).replace(/\s+/g, ' '));
+  check('존 카드에 조닝 이름+코드', /[A-Z ]+ \((VP|M[1-5]|W[1-6]|F[12])\)/.test(q('#vmZones').textContent), '');
+  check('존 카드에 재고 수량', /재고 [\d,]+개|재고 미입력/.test(q('#vmZones').textContent), '');
+  check('VP 고정 태그', /VP 고정/.test(q('#vmZones').textContent));
+  check('도면 구역 카드 9개', qa('#vmFloorZones .floor-card').length === 9, qa('#vmFloorZones .floor-card').length);
+  check('도면 집기 표시', /아일랜드 행잉|유리면 행잉|선반/.test(q('#vmFloorZones').textContent));
+  check('VP 고정 카드 3개', qa('#vmVpFixed .vp-card').length === 3, qa('#vmVpFixed .vp-card').length);
+  check('VP 고정 품목', qa('#vmVpFixed .vp-pin').length >= 10, qa('#vmVpFixed .vp-pin').length);
+  check('계획표 전개 위치 열', /전개 위치/.test(q('#vmPlanTable').textContent) && /행잉|폴딩/.test(q('#vmPlanTable').textContent));
+  check('진열 추천에 재고', /재고 [\d,]+개/.test(q('#vmDisplay').textContent));
+  check('진열 추천에 도면 위치', /아일랜드|벽면 행잉|테이블|선반|카운터/.test(q('#vmDisplay').textContent));
+  check('조닝 추이에 존 이름', /NEO GRUNGE/.test(q('#zoneWeeklyTable').textContent) &&
+    /CITY LEISURE/.test(q('#zoneWeeklyTable').textContent));
+  check('조닝 추이 재고 열', /재고/.test(q('#zoneWeeklyTable').textContent));
+  check('매칭 품질 표시', /상품명\+컬러 일치/.test(q('#zoneCoverage').textContent));
   // 존 변경 편집
   const sel = q('#vmPlanTable select[data-f="zone"]');
   if (sel && sel.options.length > 2) {

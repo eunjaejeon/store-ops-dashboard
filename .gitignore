@@ -3,6 +3,7 @@ data/store-data.js
 data/sales-seed.js
 data/vm-data.js
 data/zoning-seed.js
+data/floorplan-data.js
 
 # 업로드·작업 파일
 downloads/

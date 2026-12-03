@@ -5,7 +5,7 @@ set -e
 cd "$(dirname "$0")/.."
 
 # 1) 실데이터 파일이 추적되고 있지 않은지
-BAD="data/store-data.js data/sales-seed.js data/vm-data.js data/zoning-seed.js"
+BAD="data/store-data.js data/sales-seed.js data/vm-data.js data/zoning-seed.js data/floorplan-data.js"
 FOUND=0
 
 for f in $BAD; do

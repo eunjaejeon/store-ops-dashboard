@@ -117,7 +117,8 @@ for si, st in enumerate(styles):
         'sellThrough': round(random.uniform(0.05, 0.8), 2),
         'launch': '2026-11-01', 'colors': 3,
         'stock': random.randint(0, 120), 's2w': random.randint(0, 40),
-        'inQty': random.choice([0, 0, 0, 3, 6, 12])
+        'inQty': random.choice([0, 0, 0, 3, 6, 12]),
+        'inDate': '2026-12-01'
     })
 
 vm = {
@@ -129,7 +130,8 @@ vm = {
         'generatedAt': datetime.datetime.now().strftime('%Y-%m-%d %H:%M'),
         'itemCount': len(items)
     },
-    'zones': [{'id': z[0], 'name': z[1], 'gender': z[2], 'cats': z[3], 'cap': z[4], 'kind': z[5], 'note': z[6]} for z in zones],
+    'zones': [{'id': z[0], 'name': z[1], 'gender': z[2], 'cats': z[3], 'cap': z[4], 'kind': z[5],
+               'note': z[6], 'fixed': z[5] == 'vp'} for z in zones],
     'items': items,
     'heroHub': []
 }

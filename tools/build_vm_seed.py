@@ -9,36 +9,25 @@
 출력
   seongsuiro-system/data/vm-data.js  (window.SEONGSUIRO_VM)
 """
-import sys, json, re, collections, datetime
+import sys, os, json, re, collections, datetime
 import openpyxl
 
 OUT = sys.argv[1] if len(sys.argv) > 1 else 'seongsuiro-system/data/vm-data.js'
 
 # ---------------------------------------------------------------- 조닝맵
-# 11월 인스토어 플랜_조닝맵(공유용) 의 존 코드/이름 그대로
-ZONES = [
-    ('vp',      'VP : CITY LEISURE',            '공용', ['아우터', '니트·가디건', '스웻·후드'], 6,  'vp',      '입구 VP · 시즌 테마'),
-    ('m1-al',   'M1 : ALESSANDRO',              '남성', ['아우터', '니트·가디건', '셔츠·블라우스'], 10, 'focus', '컨템포러리'),
-    ('m1-coat', 'M1 : BALMACAAN COAT & VICTORIA WOOL', '남성', ['아우터', '니트·가디건'], 10, 'base', '코트·울'),
-    ('m2-ww1',  'M2 : WORK WEAR 1',             '남성', ['아우터', '셔츠·블라우스', '팬츠', '데님'], 12, 'base', '워크웨어'),
-    ('m2-ww2',  'M2 : WORK WEAR 2',             '남성', ['아우터', '스웻·후드', '니트·가디건'], 10, 'base', ''),
-    ('m2-ut',   'M2 : UTILITY',                 '남성', ['아우터', '팬츠'], 8,  'base', '유틸리티'),
-    ('m3-ng',   'M3 : NEO GRUNGE',              '남성', ['아우터', '스웻·후드', '데님'], 8,  'focus', ''),
-    ('m4-den',  'M4 : ESSENTIAL DENIM',         '남성', ['데님', '팬츠'], 8,  'base', ''),
-    ('m5-nb',   'M5 : NEW BASIC',               '남성', ['니트·가디건', '티셔츠', '이너웨어'], 10, 'base', ''),
-    ('w1-cl',   'W1 : CITY LEISURE',            '우먼', ['아우터', '스웻·후드', '팬츠'], 8,  'focus', ''),
-    ('w2-dg',   'W2 : DOWNTOWN GIRL',           '우먼', ['아우터', '니트·가디건'], 8,  'base', ''),
-    ('w2-knit', 'W2 : ESSENTIAL KNIT',          '우먼', ['니트·가디건'], 8,  'base', ''),
-    ('w3-sg',   'W3 : SOFT GRANOLRA GIRL',      '우먼', ['아우터', '스웻·후드', '팬츠'], 10, 'focus', '다운·후리스'),
-    ('w4-basic','W4 : BASIC ZONE',              '우먼', ['티셔츠', '스웻·후드', '팬츠', '이너웨어'], 10, 'base', ''),
-    ('w5-gp',   'W5 : GIRLISH PUNK',            '우먼', ['아우터', '원피스·스커트', '니트·가디건'], 8,  'focus', ''),
-    ('w6-den',  'W6 : ESSENTIAL DENIM',         '우먼', ['데님', '원피스·스커트'], 8,  'base', ''),
-    ('f1-plus', 'F1 : PLUS LINE',               '우먼', ['아우터', '니트·가디건', '팬츠'], 8,  'base', '플러스 사이즈'),
-    ('f1-cw',   'F1 : CITY WORKERS',            '우먼', ['아우터', '셔츠·블라우스', '팬츠'], 10, 'base', ''),
-    ('f2-cf',   'F2 : CONTEMPORARY FORMAL',     '우먼', ['아우터', '원피스·스커트', '셔츠·블라우스'], 10, 'base', ''),
-    ('f2-ef',   'F2 : ESSENTIAL FORMAL',        '우먼', ['셔츠·블라우스', '팬츠', '니트·가디건'], 10, 'base', ''),
-    ('acc',     '잡화 (함께 매치)',              '공용', ['액세서리', '양말·삭스', '슈즈', '이너웨어'], 14, 'cash', '계산대·입구'),
-    ('home',    '홈 · 뷰티',                     '공용', ['홈', '뷰티'], 6,  'base', '')
+# 11월 인스토어 플랜_조닝맵(공유용) 의 존 구성 — build_zoning_seed.ZONE_META 와 같은 표를 쓴다.
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from build_zoning_seed import ZONE_ORDER, ZONE_META
+
+ZONES = []
+for zid in ZONE_ORDER:
+    code, name, gender, kind, cats, cap, note = ZONE_META[zid]
+    full = (code + ' : ' + name).strip(' :') if code else name
+    ZONES.append((zid, full, gender, cats, cap, kind, note))
+# 계산대·홈존은 조닝맵 PDF 에 없는 매장 고정 구역
+ZONES += [
+    ('acc',  '잡화 (함께 매치)', '공용', ['액세서리', '양말·삭스', '슈즈', '이너웨어'], 14, 'cash', '계산대·입구'),
+    ('home', '홈 · 뷰티',        '공용', ['홈', '뷰티'], 6, 'base', 'Beauty & Home 선반'),
 ]
 
 # ---------------------------------------------------------------- B200 등급
@@ -143,7 +132,7 @@ except Exception as e:
     print('hero parse skip', e)
 
 zones = [{'id': z[0], 'name': z[1], 'gender': z[2], 'cats': z[3], 'cap': z[4],
-          'kind': z[5], 'note': z[6]} for z in ZONES]
+          'kind': z[5], 'note': z[6], 'fixed': z[5] == 'vp'} for z in ZONES]
 
 payload = {
     'meta': {

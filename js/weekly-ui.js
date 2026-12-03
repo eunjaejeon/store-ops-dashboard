@@ -40,9 +40,11 @@
   U.build = function () {
     var D = MS.Dashboard;
     if (!D || !D.state || !D.state.a || !D.state.ds) return null;
+    var vmBase = (global.SEONGSUIRO_VM && global.SEONGSUIRO_VM.items) || [];
+    var vmItems = (MS.VM && MS.VM.allItems) ? MS.VM.allItems(vmBase) : vmBase;
     var res = MS.Weekly.build(D.state.ds, D.state.a, {
       zoning: global.SEONGSUIRO_ZONING,
-      vm: global.SEONGSUIRO_VM
+      vm: { items: vmItems }
     });
     U._res = res;
     return res;
@@ -195,14 +197,13 @@
 
     var head = '<thead><tr><th>조닝</th>' + weeks.map(function (w) {
       return '<th class="num' + (w === latest ? ' now' : '') + '">' + w.label + '</th>';
-    }).join('') + '<th class="num">전주비</th><th class="num">구성비</th></tr></thead>';
+    }).join('') + '<th class="num">전주비</th><th class="num">구성비</th><th class="num">재고</th></tr></thead>';
     var body = '<tbody>';
     rows.forEach(function (z) {
-      var parts = z.name.split(' : ');
-      var pill = parts.length > 1 ? parts[0] : '';
-      var label = parts.length > 1 ? parts.slice(1).join(' : ') : z.name;
+      var pill = z.code || '';
+      var label = z.rawName || z.name;
       body += '<tr><th class="rowlab">' + (pill ? '<span class="zone-pill">' + esc(pill) + '</span> ' : '') +
-        esc(label) + '</th>' +
+        esc(label) + (z.fixed ? ' <span class="tag dark">VP 고정</span>' : '') + '</th>' +
         weeks.map(function (w, i) {
           var wIdx = res.weeks.indexOf(w);
           var v = z.weeks[wIdx] || 0;
@@ -210,7 +211,8 @@
             '<span class="sub">' + MS.num(z.qtys[wIdx] || 0) + '개</span></td>';
         }).join('') +
         '<td class="num ' + cls(z.wow) + '"><b>' + (z.prev === 0 && z.latest > 0 ? '신규' : pct(z.wow)) + '</b></td>' +
-        '<td class="num"><b>' + MS.pct(z.share, 1) + '</b></td></tr>';
+        '<td class="num"><b>' + MS.pct(z.share, 1) + '</b></td>' +
+        '<td class="num">' + (z.stockItems ? '<b>' + MS.num(z.stock) + '</b><span class="sub">' + z.stockItems + '종</span>' : '<span class="sub">미입력</span>') + '</td></tr>';
     });
     body += '</tbody>';
     $('zoneWeeklyTable').innerHTML = head + body;
@@ -221,14 +223,18 @@
     });
 
     var cov = latest.coverage;
+    var mt = res.meta || {};
     $('zoningCap').textContent = '판매 RAW 상품명 ↔ 11월 조닝맵 상품명 매칭 기준 · ' + latest.label;
     var matched = latest.matchedRev;
+    var mq = mt.matchQuality || {};
     $('zoneCoverage').innerHTML =
       '<b>조닝맵 매칭률 ' + MS.pct(cov, 1) + '</b> — ' + latest.label + ' 전체 매출 ' + man(latest.total) + '만원 중 ' +
       man(matched) + '만원이 단일 조닝에 매칭됐습니다. ' +
-      '같은 상품명이 여러 조닝에 적혀 있거나 조닝맵에 없는 상품(신상·컬래버 등)은 빠져 있어, ' +
-      '<b>조닝 전체 실적이 아니라 확인된 전개 상품의 매출</b>로 봐야 합니다. ' +
-      '표의 개수는 순판매수량입니다.';
+      '<span class="sub">(' + MS.num(mt.styleZoneMatched || 0) + '/' + MS.num(mt.styleCount || 0) + ' 상품 · ' +
+      '상품명+컬러 일치 ' + MS.num(mq.exact || 0) + ' · 상품명 일치 ' + MS.num(mq.name || 0) + ' · 성별 보정 ' + MS.num(mq.gender || 0) + ' · 부분/유사 ' + MS.num((mq.partial || 0) + (mq.fuzzy || 0)) + ')</span><br>' +
+      '같은 상품명이 여러 조닝에 있는 상품 ' + MS.num(mt.ambiguous || 0) + '종(' + man(mt.ambiguousRev || 0) + '만), ' +
+      '조닝맵에 없는 상품 ' + MS.num(mt.notInMap || 0) + '종(' + man(mt.notInMapRev || 0) + '만)은 빠져 있어 ' +
+      '<b>조닝 전체 실적이 아니라 확인된 전개 상품의 매출</b>로 봐야 합니다. 표의 개수는 순판매수량, 재고는 B200·재고 시트 기준입니다.';
   }
 
   /* ---------------- 3. WoW Movers ---------------- */
@@ -276,12 +282,14 @@
         '<div class="mv-top"><span class="rank">' + (i + 1) + '</span><b>' + esc(x.name) + '</b>' +
         '<span class="mv-val up">+' + man(x.deltaRev) + '만</span></div>' +
         '<div class="mv-meta">' + esc(x.code) + (x.zone ? ' · ' + esc(zoneName(res, x.zone)) : ' · 조닝 미매칭') +
-        ' · ' + MS.num(x.qtyPrev) + '→' + MS.num(x.qtyNow) + '개' + (x.isNew ? ' · <span class="tag green">신규</span>' : '') + '</div>'));
+        ' · ' + MS.num(x.qtyPrev) + '→' + MS.num(x.qtyNow) + '개' +
+        ' · ' + (x.stock != null ? '재고 ' + MS.num(x.stock) + '개' : '재고 미입력') +
+        (x.isNew ? ' · <span class="tag green">신규</span>' : '') + '</div>'));
     });
 
     /* 급락 상품 */
     var head = '<thead><tr><th class="num">#</th><th>상품 · 품번</th><th>조닝</th><th class="num">전주→금주</th>' +
-      '<th class="num">감소율</th><th class="num">재고</th><th>확인 체크</th></tr></thead>';
+      '<th class="num">감소율</th><th class="num">재고 수량</th><th>확인 체크</th></tr></thead>';
     var body = '<tbody>';
     if (!mv.down.length) body += '<tr><td colspan="7" class="empty">전주 8개 이상 판매 후 50% 이상 감소한 상품이 없습니다.</td></tr>';
     mv.down.slice(0, 12).forEach(function (x, i) {
@@ -290,7 +298,7 @@
         '<td class="sub">' + (x.zone ? esc(zoneName(res, x.zone)) : '—') + '</td>' +
         '<td class="num"><b>' + MS.num(x.qtyPrev) + '→' + MS.num(x.qtyNow) + '</b></td>' +
         '<td class="num down"><b>' + pct(x.declinePct) + '</b></td>' +
-        '<td class="num">' + (x.cover != null ? x.cover.toFixed(1) + '주' : '—') + '</td>' +
+        '<td class="num">' + (x.stock != null ? MS.num(x.stock) + '개' + (x.cover != null ? '<span class="sub">' + x.cover.toFixed(1) + '주</span>' : '') : '<span class="sub">미입력</span>') + '</td>' +
         '<td class="sub" style="max-width:260px">' + esc(x.cause || '') + '</td></tr>';
     });
     body += '</tbody>';
@@ -304,7 +312,7 @@
         html += '<div class="mover"><div class="mv-top"><b>' + esc(x.name) + '</b>' +
           '<span class="mv-val down">' + MS.num(x.qtyNow) + '개</span></div>' +
           '<div class="mv-meta">' + esc(x.code) + (x.zone ? ' · ' + esc(zoneName(res, x.zone)) : '') +
-          ' · 4주 ' + (x.seq || []).join('→') + '개</div></div>';
+          ' · 4주 ' + (x.seq || []).join('→') + '개 · ' + (x.stock != null ? '재고 ' + MS.num(x.stock) + '개' : '재고 미입력') + '</div></div>';
       });
       html += '</div>';
       fade.innerHTML = html;

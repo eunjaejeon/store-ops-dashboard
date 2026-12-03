@@ -65,46 +65,32 @@
   /* ---------------- 조닝맵 매칭 ---------------- */
   function norm(s) { return String(s == null ? '' : s).replace(/\s+/g, ''); }
 
-  /* 판매 상품명 → 조닝맵 존. 이름이 정확히 한 존에서만 발견되면 그 존. */
+  /* 판매 상품명 → 조닝맵 존 (MS.Zoning 매처 위임)
+     match(name, gender) → zoneId | null, matchDetail → {zone, quality, score} */
   W.buildZoneMatcher = function (zoning) {
-    var zones = (zoning && zoning.zones) || [];
-    var list = zones.map(function (z) {
-      return { id: z.id, name: z.name, gender: z.gender, text: z.text || norm(z.text) };
-    });
-    var cache = {};
-
-    function candidates(name) {
-      var out = [norm(name)];
-      var m = String(name).match(/^((?:\[[^\]]*\]|\s)+)(.+)$/);
-      if (m) out.push(norm(m[2]));
-      var brackets = String(name).match(/\[[^\]]*\]/g) || [];
-      if (brackets.length >= 2) {
-        var body = String(name).replace(/\s*\[[^\]]*\]/g, '').trim();
-        out.push(norm(body + brackets[brackets.length - 1]));
-        if (norm(body).length >= 8) out.push(norm(body));
-      }
-      var seen = {}, uniq = [];
-      out.forEach(function (c) { if (c.length >= 6 && !seen[c]) { seen[c] = 1; uniq.push(c); } });
-      return uniq;
+    var Z = MS.Zoning;
+    if (!Z) {   // zoning.js 가 없을 때의 최소 동작
+      var zones = (zoning && zoning.zones) || [];
+      return { zones: zones, match: function () { return null; }, count: zones.length };
     }
-
-    function match(name) {
-      if (cache[name] !== undefined) return cache[name];
-      var cands = candidates(name);
-      var result = null;
-      for (var i = 0; i < cands.length; i++) {
-        var hits = [];
-        for (var j = 0; j < list.length; j++) {
-          if (list[j].text.indexOf(cands[i]) >= 0) hits.push(list[j].id);
-        }
-        if (hits.length === 1) { result = hits[0]; break; }
-        if (hits.length > 1) { result = null; break; } // 모호 — 다음 후보로 가지 않는다
-      }
-      cache[name] = result;
-      return result;
-    }
-
-    return { zones: list, match: match, count: list.length };
+    var m = Z.buildMatcher(zoning);
+    var list = m.zones;
+    var wrapped = {
+      zones: list,
+      count: list.length,
+      byId: m.byId,
+      match: function (name, gender) {
+        var r = m.match(name, gender);
+        return r ? r.zone : null;
+      },
+      matchDetail: m.match,
+      label: function (id) {
+        var z = m.byId[id];
+        return z ? Z.label(z) : '';
+      },
+      explain: m.explain
+    };
+    return wrapped;
   };
 
   /* ---------------- 주차 집계 ---------------- */
@@ -151,10 +137,13 @@
       var group = g.indexOf('우먼') === 0 ? '우먼즈' : (g === '맨·공용' ? '맨즈' : '기타');
       /* 공용 잡화(가방·모자·양말·슈즈)는 맨즈가 아니라 기타로 묶는다 — 기존 주간 보고와 같은 기준 */
       if (group === '맨즈' && /^(액세서리|양말·삭스|슈즈)$/.test(cat)) group = '기타';
+      var md = matcher.matchDetail ? matcher.matchDetail(s[1], g) : null;
       return {
-        code: String(s[0] || '').trim(), name: s[1], brand: s[2],
+        code: String(s[0] || '').trim(), name: s[1], brand: s[2], gender: g,
         category: cat, catGroup: W.catGroupOf(cat), group: group,
-        zone: matcher.match(s[1])
+        zone: md ? md.zone : null,
+        zoneQuality: md ? md.quality : null,
+        zoneScore: md ? md.score : 0
       };
     });
 
@@ -227,14 +216,33 @@
     var prev = prevIdx != null ? weeks[prevIdx] : null;
 
     /* 조닝 행 */
+    var zoneStock = {}, zoneStockItems = {}, zoneInQty = {}, zoneInItems = {};
+    for (var zsi = 0; zsi < styleMeta.length; zsi++) {
+      var zsm = styleMeta[zsi];
+      if (!zsm.zone) continue;
+      var zvm = vmByCode[zsm.code] || {};
+      if (zvm.stock != null && zvm.stock !== '') {
+        zoneStock[zsm.zone] = (zoneStock[zsm.zone] || 0) + (+zvm.stock || 0);
+        zoneStockItems[zsm.zone] = (zoneStockItems[zsm.zone] || 0) + 1;
+      }
+      if (zvm.inQty) {
+        zoneInQty[zsm.zone] = (zoneInQty[zsm.zone] || 0) + (+zvm.inQty || 0);
+        zoneInItems[zsm.zone] = (zoneInItems[zsm.zone] || 0) + 1;
+      }
+    }
+
     var zoneRows = matcher.zones.map(function (z) {
       var series = weeks.map(function (w) { return w.zoneRev[z.id] || 0; });
       var qtySeries = weeks.map(function (w) { return w.zoneQty[z.id] || 0; });
       var latestRev = latest ? (latest.zoneRev[z.id] || 0) : 0;
       var prevRev = prev ? (prev.zoneRev[z.id] || 0) : 0;
       var total = series.reduce(function (s, v) { return s + v; }, 0);
+      var stock = zoneStock[z.id] || 0;
       return {
-        id: z.id, name: z.name, gender: z.gender,
+        id: z.id, name: MS.Zoning ? MS.Zoning.label(z) : z.name,
+        rawName: z.name, code: MS.Zoning ? MS.Zoning.code(z) : '',
+        gender: z.gender, kind: z.kind || 'base', fixed: !!z.fixed, note: z.note || '',
+        products: (z.products || []).length,
         weeks: series, qtys: qtySeries, total: total,
         latest: latestRev, prev: prevRev,
         delta: latestRev - prevRev,
@@ -242,6 +250,8 @@
         qtyNow: latest ? (latest.zoneQty[z.id] || 0) : 0,
         qtyLatest: latest ? (latest.zoneQty[z.id] || 0) : 0,
         qtyPrev: prev ? (prev.zoneQty[z.id] || 0) : 0,
+        stock: stock, stockItems: zoneStockItems[z.id] || 0,
+        inQty: zoneInQty[z.id] || 0, inItems: zoneInItems[z.id] || 0,
         share: latest && latest.matchedRev ? latestRev / latest.matchedRev : 0
       };
     }).filter(function (z) { return z.total !== 0; });
@@ -262,7 +272,7 @@
           category: sm.category, catGroup: sm.catGroup, group: sm.group,
           revNow: now.rev, revPrev: pv.rev, qtyNow: now.qty, qtyPrev: pv.qty,
           deltaRev: now.rev - pv.rev, deltaQty: now.qty - pv.qty,
-          tier: vmIt.tier || '', stock: vmIt.stock || 0, inQty: vmIt.inQty || 0,
+          tier: vmIt.tier || '', stock: vmIt.stock != null ? vmIt.stock : null, inQty: vmIt.inQty || 0,
           inDate: vmIt.inDate || '', sellThrough: vmIt.sellThrough != null ? vmIt.sellThrough : null,
           isNew: !pv.rev && !!now.rev
         };
@@ -320,7 +330,7 @@
             qtyNow: now2.qty, qtyPrev: (sw2[prevIdx] || { qty: 0 }).qty,
             deltaRev: now2.rev - (sw2[prevIdx] || { rev: 0 }).rev,
             deltaQty: now2.qty - (sw2[prevIdx] || { qty: 0 }).qty,
-            tier: vm2.tier || '', stock: vm2.stock || 0, inQty: vm2.inQty || 0,
+            tier: vm2.tier || '', stock: vm2.stock != null ? vm2.stock : null, inQty: vm2.inQty || 0,
             inDate: vm2.inDate || '', sellThrough: vm2.sellThrough != null ? vm2.sellThrough : null,
             cover: vm2.stock > 0 ? vm2.stock / Math.max(0.5, now2.qty) : null,
             isNew: false
@@ -331,6 +341,18 @@
     Object.keys(zoneItems).forEach(function (z) {
       zoneItems[z].sort(function (x, y) { return y.revNow - x.revNow; });
     });
+
+    /* 매칭 품질 — 보고용 */
+    var quality = { exact: 0, name: 0, gender: 0, partial: 0, fuzzy: 0 };
+    var ambiguous = 0, ambiguousRev = 0, notInMap = 0, notInMapRev = 0;
+    for (var qi = 0; qi < styleMeta.length; qi++) {
+      var qsm = styleMeta[qi];
+      var qrev = latest ? (styleWeeks[qi][latestIdx] || { rev: 0 }).rev : 0;
+      if (qsm.zone) { quality[qsm.zoneQuality] = (quality[qsm.zoneQuality] || 0) + 1; continue; }
+      var ex = matcher.explain ? matcher.explain(qsm.name, qsm.gender) : { reason: 'none' };
+      if (ex.reason === 'ambiguous') { ambiguous++; ambiguousRev += qrev; }
+      else { notInMap++; notInMapRev += qrev; }
+    }
 
     var byGroup = { '맨즈': [], '우먼즈': [], '공용': [] };
     zoneRows.forEach(function (z) {
@@ -348,7 +370,12 @@
         prev: prev ? prev.label : '',
         coverage: latest ? latest.coverage : 0,
         styleZoneMatched: styleMeta.filter(function (s) { return !!s.zone; }).length,
-        styleCount: styleMeta.length
+        styleCount: styleMeta.length,
+        matchQuality: quality,
+        ambiguous: ambiguous, ambiguousRev: ambiguousRev,
+        notInMap: notInMap, notInMapRev: notInMapRev,
+        fixedZones: matcher.zones.filter(function (z) { return z.fixed; })
+          .map(function (z) { return MS.Zoning ? MS.Zoning.label(z) : z.name; })
       },
       weeks: weeks,
       latestIdx: latestIdx,
@@ -368,14 +395,31 @@
     };
   };
 
+  /* ---------------- 재고 상태 ---------------- */
+  /* stock 이 null/undefined 면 '재고 미입력' — 0과 구분한다. */
+  W.stockState = function (item) {
+    var stock = item ? item.stock : null;
+    var cover = item ? item.cover : null;
+    if (stock == null) return { key: 'none', label: '재고 미입력', text: '재고 —' };
+    var text = '재고 ' + MS.num(stock) + '개';
+    if (stock <= 0) return { key: 'out', label: '결품', text: text };
+    if (cover != null && cover < 2) return { key: 'risk', label: '결품 임박', text: text + ' · ' + cover.toFixed(1) + '주' };
+    if (cover != null && cover < 4) return { key: 'low', label: '재고 부족', text: text + ' · ' + cover.toFixed(1) + '주' };
+    if (cover != null && cover >= 8) return { key: 'over', label: '재고 과다', text: text + ' · ' + cover.toFixed(1) + '주' };
+    if (cover != null) return { key: 'ok', label: '재고 충분', text: text + ' · ' + cover.toFixed(1) + '주' };
+    return { key: 'plain', label: '재고 있음', text: text };
+  };
+
   /* ---------------- 진열 형태 추천 ---------------- */
-  W.displayFor = function (item) {
+  W.displayFor = function (item, zoneId, rank) {
     var cat = item.category || '';
     var name = item.name || '';
     var wow = item.qtyPrev ? (item.qtyNow - item.qtyPrev) / Math.abs(item.qtyPrev) : 0;
     var incoming = (item.inQty || 0) > 0;
     var hot = wow >= 0.15 || item.tier === 'HERO' || incoming;
-    var risk = item.cover != null && item.cover < 2;
+    var st = W.stockState(item);
+    var risk = st.key === 'risk' || st.key === 'out';
+    var over = st.key === 'over';
     var heavy = /다운|패딩|푸퍼|코트|무스탕|시어링|파카/.test(name);
     var form, method, why;
 
@@ -388,11 +432,10 @@
         form = hot ? '점두 노출' : '벽장';
         why = hot ? '판매 증가 · 전면 행잉' : '판매 보합 · 벽장 행잉 유지';
       }
-      if (risk) why += ' · 재고 ' + item.cover.toFixed(1) + '주 리필';
     } else if (cat === '니트·가디건') {
       method = '폴딩';
       form = wow >= 0.25 ? '점두 집기' : '벽장';
-      why = wow >= 0.25 ? '판매 급증 · 집기 전면 전개' : '니트류는 벽장 폴딩이 기본';
+      why = wow >= 0.25 ? '판매 급증 · 집기 전면 전개' : '니트류는 폴딩 진열이 기본';
     } else if (cat === '스웻·후드' || cat === '티셔츠' || cat === '셔츠·블라우스') {
       method = '폴딩';
       form = wow >= 0.3 ? '점두 집기' : '벽장';
@@ -405,11 +448,40 @@
       method = '행잉'; form = '점두 노출'; why = '실루엣 노출이 판매에 직결';
     } else if (cat === '액세서리' || cat === '양말·삭스' || cat === '슈즈') {
       method = '소품'; form = '계산대·입구'; why = '동반구매 유도 소품';
+    } else if (cat === '홈' || cat === '뷰티') {
+      method = '선반'; form = '선반'; why = '홈·뷰티는 선반 진열';
     } else {
       method = '집기'; form = '테이블'; why = '상품 특성상 테이블 집기';
     }
-    if (incoming) why += ' · 당주 입고 ' + MS.num(item.inQty) + '개 전면';
-    return { form: form, method: method, why: why };
+
+    /* 도면 집기 기준 위치 — 재고·입고 문구는 도면 추천이 함께 만든다 */
+    var fp = MS.Floorplan ? MS.Floorplan.plan(item, zoneId, rank) : null;
+    if (!fp) {
+      if (st.key === 'out') why += ' · 재고 0개 — 입고·실사 확인';
+      else if (risk) why += ' · ' + st.text + ' 리필 우선';
+      else if (st.key === 'low') why += ' · ' + st.text + ' — 사이즈·수량 확인';
+      else if (over) why += ' · ' + st.text + ' — 후면·하단 분산, 교체 검토';
+      else if (st.key === 'ok') why += ' · ' + st.text;
+      if (incoming) why += ' · 당주 입고 ' + MS.num(item.inQty) + '개 전면';
+    }
+    if (fp) {
+      method = fp.method;
+      var type = fp.fixtureType;
+      form = type === 'wall-hang' ? (fp.area === 'm4' || fp.area === 'm1' || fp.area === 'w1' ? '점두 노출' : '벽장')
+        : type === 'island-hang' ? '아일랜드'
+          : type === 'table' ? '테이블'
+            : type === 'shelf' ? '선반'
+              : type === 'counter' ? '계산대'
+                : type === 'mannequin' ? '마네킹' : form;
+      why = fp.why ? fp.why + ' · ' + why : why;
+    }
+    return {
+      form: form, method: method, why: why,
+      place: fp ? fp.place : '',
+      fixture: fp ? fp.fixtureType : '',
+      evidence: fp ? fp.evidence : '',
+      stockState: st.key, stockText: st.text
+    };
   };
 
   /* ---------------- 차주 운영 우선순위 ---------------- */
@@ -420,14 +492,15 @@
     var maxShare = rows.reduce(function (m, z) { return Math.max(m, z.latest); }, 1);
     var scored = rows.map(function (z) {
       var items = (res.zoneItems[z.id] || []).slice(0, 3);
-      var risk = items.filter(function (x) { return x.cover != null && x.cover < 2; }).length;
+      var risk = items.filter(function (x) { return x.stock != null && (x.stock <= 0 || (x.cover != null && x.cover < 2)); }).length;
+      var over = items.filter(function (x) { return x.cover != null && x.cover >= 8; }).length;
       var inbound = items.reduce(function (s, x) { return s + (x.inQty || 0); }, 0);
       var growth = z.wow == null ? 0 : z.wow;
       var score = 0.40 * Math.min(1, Math.max(-1, growth)) +
         0.30 * (z.latest / maxShare) +
         0.15 * Math.min(1, risk / 2) +
         0.15 * Math.min(1, inbound / 20);
-      return { zone: z, items: items, risk: risk, inbound: inbound, score: score };
+      return { zone: z, items: items, risk: risk, over: over, inbound: inbound, score: score };
     }).sort(function (x, y) { return y.score - x.score; });
 
     var tiers = [
@@ -449,17 +522,20 @@
           else if (growth === '신규') action = '신규 전개 — ' + lead + ' 초도 물량·사이즈 확인';
           else if (growth === '둔화') action = '판매 둔화 — ' + lead + ' 결품·전개 위치 확인, 호조 상품으로 전환 검토';
           else action = '흐름 유지 — ' + lead + ' 점두 수량·사이즈 확인';
-          if (s.risk) action += ' · 재고 2주 미만 ' + s.risk + '종';
+          if (s.risk) action += ' · 결품·재고 2주 미만 ' + s.risk + '종';
+          if (s.over) action += ' · 재고 8주 이상 ' + s.over + '종 후면·교체 검토';
           if (s.inbound) action += ' · 당주 입고 ' + MS.num(s.inbound) + '개 전면';
           return {
             id: z.id, name: z.name, growth: growth, wow: z.wow,
             delta: z.delta, action: action,
-            items: s.items.map(function (x) {
-              var d = W.displayFor(x);
+            items: s.items.map(function (x, xi) {
+              var d = W.displayFor(x, z.id, xi + 1);
               return {
                 code: x.code, name: x.name, qtyPrev: x.qtyPrev, qtyNow: x.qtyNow,
                 deltaRev: x.deltaRev, stock: x.stock, cover: x.cover, inQty: x.inQty,
-                form: d.form, method: d.method, why: d.why
+                form: d.form, method: d.method, why: d.why,
+                place: d.place, fixture: d.fixture, evidence: d.evidence,
+                stockState: d.stockState, stockText: d.stockText
               };
             })
           };
@@ -520,7 +596,8 @@
     (res.movers.up || []).slice(0, 3).forEach(function (x, i) {
       var zone = x.zone ? ((res.zoneRows.filter(function (z) { return z.id === x.zone; })[0] || {}).name || '') : '';
       lines.push('  ' + (i + 1) + ') ' + x.name + ' (' + x.code + ')' + (zone ? ' · ' + zone : '') +
-        ' +' + man(x.deltaRev) + '만 · ' + MS.num(x.qtyPrev) + '→' + MS.num(x.qtyNow) + '개' + (x.isNew ? ' · 신규' : ''));
+        ' +' + man(x.deltaRev) + '만 · ' + MS.num(x.qtyPrev) + '→' + MS.num(x.qtyNow) + '개' +
+        (x.stock != null ? ' · 재고 ' + MS.num(x.stock) + '개' : ' · 재고 미입력') + (x.isNew ? ' · 신규' : ''));
     });
 
     lines.push('');
@@ -540,8 +617,13 @@
       });
     });
     var cov = res.latest && res.latest.total ? res.latest.coverage : 0;
+    var mt = res.meta || {};
     lines.push('');
-    lines.push('※ 조닝 매출은 11월 조닝맵 상품명 매칭 기준(전체 매출의 ' + MS.pct(cov, 1) + ' 집계). 미매칭·복수 조닝 상품은 제외.');
+    lines.push('※ 조닝 매출은 11월 조닝맵 상품명 매칭 기준(전체 매출의 ' + MS.pct(cov, 1) + ' 집계). ' +
+      '복수 조닝 중복 ' + MS.num(mt.ambiguous || 0) + '종, 조닝맵 미등록 ' + MS.num(mt.notInMap || 0) + '종은 제외.');
+    if (mt.fixedZones && mt.fixedZones.length) {
+      lines.push('※ VP 고정 레이아웃: ' + mt.fixedZones.join(' · ') + ' — 11월 조닝맵 기준 유지.');
+    }
     return lines.join('\n');
   };
 

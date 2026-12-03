@@ -321,9 +321,26 @@
 
         <section class="card" id="vmDisplayCard">
           <header class="card-head">
-            <div><h3>진열 형태 추천</h3><p class="cap">점두 노출 / 행잉 / 벽장·폴딩 — 상품 특성과 판매 흐름 기준</p></div>
+            <div><h3>진열 형태 추천</h3><p class="cap">점두 노출 / 행잉 / 폴딩 — 도면 집기와 상품 특성·재고 기준</p></div>
           </header>
           <div id="vmDisplay"></div>
+        </section>
+
+        <section class="card" id="vmFloorCard">
+          <header class="card-head">
+            <div><h3>도면 기반 전개 — 구역별 집기</h3><p class="cap">성수이로점 평면도 판독 · 어느 구역 어느 집기에 행잉/폴딩할지</p></div>
+            <span class="tag" id="vmFloorSource">—</span>
+          </header>
+          <div id="vmFloorZones" class="floor-grid"></div>
+          <p class="cap" id="vmFloorNote" style="margin-top:10px;line-height:1.7"></p>
+        </section>
+
+        <section class="card" id="vmVpCard">
+          <header class="card-head">
+            <div><h3>11월 VP 고정 레이아웃</h3><p class="cap">VP : CITY LEISURE · UTILITY · POET GIRL — 조닝맵 고정 품목은 추천 배치와 구분</p></div>
+            <span class="tag dark" id="vmVpTag">고정</span>
+          </header>
+          <div id="vmVpFixed" class="vp-grid"></div>
         </section>
 
         <section class="card" id="vmReportCard">
@@ -394,14 +411,14 @@
             <div class="drop" id="vmDrop-stock">
               <h4>재고</h4>
               <p>품번 · 재고수량</p>
-              <div class="hint">예: 매장 재고현황(시트4)</div>
-              <input type="file" id="vmFile-stock" accept=".xlsx,.xls,.csv" hidden />
+              <div class="hint">예: 매장 재고현황(시트4) — 여러 파일 동시 선택 가능</div>
+              <input type="file" id="vmFile-stock" accept=".xlsx,.xls,.csv" multiple hidden />
             </div>
             <div class="drop" id="vmDrop-inbound">
               <h4>입고 예정</h4>
-              <p>스타일컬러코드 · 요청수량</p>
-              <div class="hint">예: 성수_입고정보_1202</div>
-              <input type="file" id="vmFile-inbound" accept=".xlsx,.xls,.csv" hidden />
+              <p>스타일컬러코드 · 요청수량 · 매장명</p>
+              <div class="hint">예: 2026-12-04(금)_성수_입고정보.xlsx — 여러 날 파일을 한 번에 놓아도 됩니다</div>
+              <input type="file" id="vmFile-inbound" accept=".xlsx,.xls,.csv" multiple hidden />
             </div>
           </div>
         </section>
@@ -423,14 +440,18 @@
 <script src="data/sales-seed.js"></script>
 <script src="data/vm-data.js"></script>
 <script src="data/zoning-seed.js"></script>
+<script src="data/floorplan-data.js"></script>
 <script src="data/demo/store-demo.js"></script>
 <script src="data/demo/sales-demo.js"></script>
 <script src="data/demo/vm-demo.js"></script>
 <script src="data/demo/zoning-demo.js"></script>
+<script src="data/demo/floorplan-demo.js"></script>
 <script src="js/store-config.js"></script>
 <script src="js/engine.js"></script>
 <script src="js/recommend.js"></script>
 <script src="js/schedule-logic.js"></script>
+<script src="js/zoning.js"></script>
+<script src="js/floorplan.js"></script>
 <script src="js/vm.js"></script>
 <script src="js/weekly.js"></script>
 <script src="js/dashboard.js"></script>
