@@ -77,7 +77,7 @@ node tools/demo-test.js    # 실데이터 없이 동작하는지 확인
   - **조닝별 추이** — 판매 RAW 상품명을 11월 조닝맵의 존별 상품 목록과 매칭해 **`NEO GRUNGE (M3)` · `CITY LEISURE (W1)` · `POET GIRL (VP)` 처럼 조닝 이름으로** 주간 매출·판매수량·전주비·재고를 계산합니다. 매칭 단계(상품명+컬러 일치 / 상품명 일치 / 성별 보정 / 부분·유사)와 매칭률을 함께 표시하고, 두 조닝에 중복된 상품과 조닝맵에 없는 상품은 따로 집계합니다.
 - **전주 대비 급증 · 급락 (WoW Movers)** — 최신 완전 주차 vs 직전 완전 주차
   - 조닝별 매출 성장 기여(증가액·판매수량 변화), 급증 상품 TOP, **판매 급락·부진 주의 상품**(전주 8개 이상 → 50% 이상 감소)과 재고 기준 확인 체크(결품 위험 / 재고 충분 → 수요·전개 확인), 3주 연속 감소 상품
-- **판매 RAW 업로드** — 06 재고·입고 페이지에서 POS 파일(xlsx/csv/tsv)을 끌어다 놓으면 즉시 재계산
+- **판매 RAW 업로드** — 06 재고·입고 페이지에서 POS 파일(xlsx/csv/tsv)을 끌어다 놓으면 즉시 재계산하고, 2만 행이 넘는 원본은 `IndexedDB`(`seongsuiro-ops` → `datasets` → `sales_raw`)에 저장되어 새로고침해도 그대로 유지됩니다. 상단 배지에 업로드 파일명·행 수·`저장됨`이 표시되고, `기본 데이터로 복원`을 누르면 저장본도 함께 지워 데모/기본 데이터로 돌아갑니다. (IndexedDB가 없는 환경에서는 저장만 조용히 건너뜁니다.)
 
 ### 2. 고객 · 동반구매
 - **차트** — 일별 추이(7일 평균), 요일별 평균, 시간대별, 카테고리 구성
@@ -172,6 +172,7 @@ seongsuiro-system/
   tools/weekly-test.js  주간 집계·조닝 매칭·WoW·보고 요약 로직 테스트
   tools/zoning-test.js  조닝맵 파싱·매칭 단계·VP 고정 테스트
   tools/floorplan-test.js 도면 구역·행잉/폴딩 추천 테스트
+  tools/persist-test.js  판매 RAW IndexedDB 저장·복원·초기화 테스트
   tools/inbound-test.js 입고·재고 파일 파싱 테스트
   tools/check_public.sh 공개 전 점검
 ```
@@ -223,6 +224,7 @@ node tools/weekly-test.js   # 주간 주차·성별/상품군·조닝 매칭·Wo
 node tools/zoning-test.js   # 조닝맵 파싱·매칭 단계·VP 고정
 node tools/floorplan-test.js # 도면 구역·행잉/폴딩 전개 추천
 node tools/inbound-test.js  # 드라이브 입고정보 형식 파싱
+node tools/persist-test.js  # 판매 RAW 브라우저 저장(IndexedDB)·새로고침 복원·초기화
 ```
 
 ---

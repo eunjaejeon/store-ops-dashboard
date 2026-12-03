@@ -7,7 +7,10 @@
   var D = MS.Dashboard = {};
 
   var PALETTE = ['#111111', '#3f3f3c', '#6d6d68', '#95958f', '#bcbcb5', '#d8d8d1', '#1f4fd8', '#d2292b', '#a9690a', '#1d6b46'];
-  var state = { ds: null, a: null, recs: [], charts: {}, dailyMode: 'revenue', topMode: 'qty' };
+  var state = { ds: null, a: null, recs: [], charts: {}, dailyMode: 'revenue', topMode: 'qty',
+    origin: 'seed', fileName: null, loadToken: 0 };
+  /* 판매 RAW 브라우저 저장 상태 — none | saving | saved | failed */
+  var persist = { status: 'none', savedAt: null };
 
   function $(id) { return document.getElementById(id); }
   function el(tag, cls, html) {
@@ -421,6 +424,27 @@
     $('topTable').innerHTML = html;
   }
 
+  /* ---------------- 데이터 배지 ---------------- */
+  function renderBadge() {
+    var badge = $('dataBadge');
+    if (!badge || !state.ds) return;
+    var m = state.ds.meta;
+    var span = badge.querySelector('span');
+    var text;
+    if (state.origin === 'upload') {
+      var tail = persist.status === 'saved' ? ' · 저장됨'
+        : persist.status === 'saving' ? ' · 저장 중…'
+        : persist.status === 'failed' ? ' · 저장 안 됨' : '';
+      text = (state.fileName || m.source || '업로드 데이터') + ' · ' + MS.num(m.rows) + '행' + tail;
+      badge.className = 'badge';
+    } else {
+      text = (MS.DATA_MODE === 'demo' ? '데모 데이터 · ' : '') +
+        MS.labelShort(m.period.from) + '–' + MS.labelShort(m.period.to) + ' · ' + MS.num(m.rows) + '행';
+      badge.className = MS.DATA_MODE === 'demo' ? 'badge warn' : 'badge';
+    }
+    span.textContent = text;
+  }
+
   /* ---------------- 데이터 정보 ---------------- */
   function renderMeta() {
     var m = state.ds.meta;
@@ -430,11 +454,7 @@
       '<div style="opacity:.75">' + esc(m.source) + '</div>';
     $('heroTitle').textContent = (m.period.from.slice(5, 7) | 0) + '월 매출과 고객 구매 특징';
 
-    var badge = $('dataBadge');
-    badge.querySelector('span').textContent = (MS.DATA_MODE === 'demo' ? '데모 데이터 · ' : '') +
-      MS.labelShort(m.period.from) + '–' + MS.labelShort(m.period.to) + ' · ' + MS.num(m.rows) + '행';
-    if (MS.DATA_MODE === 'demo') badge.className = 'badge warn';
-    badge.className = 'badge';
+    renderBadge();
 
     var list = $('dataList');
     var rows = [
@@ -447,6 +467,10 @@
       ['매출 합계', MS.num(state.a.kpi.revenue) + '원'],
       ['생성', m.generatedAt || '-']
     ];
+    if (state.origin === 'upload') {
+      rows.push(['저장', persist.status === 'saved' ? '브라우저에 저장됨 · ' + (persist.savedAt || '') :
+        persist.status === 'saving' ? '저장 중…' : '저장 안 됨 (새로고침 시 기본 데이터)']);
+    }
     list.innerHTML = rows.map(function (r) {
       return '<div class="row"><span>' + r[0] + '</span><span>' + esc(r[1]) + '</span></div>';
     }).join('');
@@ -485,6 +509,109 @@
 
   D.getDataset = function () { return state.ds; };
 
+  /* ---------------- 브라우저 저장 (IndexedDB) ----------------
+     판매 RAW는 2만 행 이상이라 5MB 제한이 있는 localStorage 대신 IndexedDB를 씁니다.
+     IndexedDB가 없는 환경(Node·jsdom 테스트 등)에서는 조용히 건너뜁니다. */
+  var IDB_NAME = 'seongsuiro-ops';
+  var IDB_STORE = 'datasets';
+  var IDB_KEY = 'sales_raw';
+  var NO_IDB = 'no-indexeddb';
+  var idbPromise = null;
+
+  function stamp() {
+    var d = new Date();
+    function p(n) { return (n < 10 ? '0' : '') + n; }
+    return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
+  }
+
+  function idbAvailable() {
+    return !!(global.indexedDB && typeof global.indexedDB.open === 'function');
+  }
+
+  function idbDb() {
+    if (!idbPromise) {
+      idbPromise = new Promise(function (resolve, reject) {
+        if (!idbAvailable()) { reject(new Error(NO_IDB)); return; }
+        var req;
+        try { req = global.indexedDB.open(IDB_NAME, 1); } catch (e) { reject(e); return; }
+        req.onupgradeneeded = function () {
+          var db = req.result;
+          if (db.objectStoreNames && !db.objectStoreNames.contains(IDB_STORE)) db.createObjectStore(IDB_STORE);
+        };
+        req.onsuccess = function () {
+          var db = req.result;
+          db.onversionchange = function () { try { db.close(); } catch (e) {} };
+          resolve(db);
+        };
+        req.onerror = function () { reject(req.error || new Error('IndexedDB를 열지 못했습니다.')); };
+        req.onblocked = function () { reject(new Error('IndexedDB가 다른 탭에서 사용 중입니다.')); };
+      }).catch(function (err) {
+        idbPromise = null;
+        throw err;
+      });
+    }
+    return idbPromise;
+  }
+
+  function idbWrite(mode, run) {
+    return idbDb().then(function (db) {
+      return new Promise(function (resolve, reject) {
+        var tx;
+        try { tx = db.transaction(IDB_STORE, mode); } catch (e) { reject(e); return; }
+        tx.oncomplete = function () { resolve(); };
+        tx.onerror = function () { reject(tx.error || new Error('IndexedDB 저장 오류')); };
+        tx.onabort = function () { reject(tx.error || new Error('IndexedDB 저장 취소')); };
+        try { run(tx.objectStore(IDB_STORE)); } catch (e) { reject(e); }
+      });
+    });
+  }
+
+  function idbRead(getRequest) {
+    return idbDb().then(function (db) {
+      return new Promise(function (resolve, reject) {
+        var tx, req;
+        try { tx = db.transaction(IDB_STORE, 'readonly'); req = getRequest(tx.objectStore(IDB_STORE)); } catch (e) { reject(e); return; }
+        req.onsuccess = function () { resolve(req.result == null ? null : req.result); };
+        req.onerror = function () { reject(req.error || new Error('IndexedDB 읽기 오류')); };
+      });
+    });
+  }
+
+  /* ds 전체(meta 포함)를 'sales_raw' 키로 저장 */
+  function saveRaw(ds, fileName, token) {
+    return idbWrite('readwrite', function (store) {
+      /* 그 사이 새 파일을 올렸으면 오래된 데이터를 덮어쓰지 않는다 */
+      if (token != null && token !== state.loadToken) return;
+      store.put({ v: 1, savedAt: stamp(), fileName: fileName || ds.meta.source || '', ds: ds }, IDB_KEY);
+    });
+  }
+
+  function loadRaw() {
+    return idbRead(function (store) { return store.get(IDB_KEY); });
+  }
+
+  function dropSaved() {
+    return idbWrite('readwrite', function (store) { store.delete(IDB_KEY); });
+  }
+
+  /* init 시 저장된 판매 RAW 복원 — 그 사이 새 파일을 올렸으면 덮어쓰지 않는다 */
+  function restoreSaved() {
+    var token = state.loadToken;
+    loadRaw().then(function (rec) {
+      if (!rec || !rec.ds || !rec.ds.meta || !rec.ds.rows || !rec.ds.rows.length) return;
+      if (state.loadToken !== token) return;
+      state.origin = 'upload';
+      state.fileName = rec.fileName || rec.ds.meta.source || null;
+      persist.status = 'saved';
+      persist.savedAt = rec.savedAt || null;
+      D.setDataset(rec.ds);
+      if (MS.toast) MS.toast('저장된 판매 RAW를 불러왔습니다 · ' + (state.fileName ? state.fileName + ' · ' : '') + MS.num(rec.ds.meta.rows) + '행', 'good');
+    }).catch(function (err) {
+      if (err && err.message === NO_IDB) return;
+      console.warn('[dashboard] 저장된 판매 RAW 복원 실패', err);
+    });
+  }
+
   /* ---------------- 파일 업로드 ---------------- */
   function readFile(file) {
     var lower = String(file.name || '').toLowerCase();
@@ -519,10 +646,35 @@
     if (!files || !files.length) return;
     var file = files[0];
     if (MS.toast) MS.toast(file.name + ' 읽는 중…');
+    var token = state.loadToken;
     readFile(file).then(function (ds) {
+      token = ++state.loadToken;
+      state.origin = 'upload';
+      state.fileName = file.name;
+      persist.status = 'saving';
+      persist.savedAt = null;
       D.setDataset(ds, file.name + ' 적용 완료 · ' + MS.num(ds.meta.rows) + '행');
+      return saveRaw(ds, file.name, token);
+    }).then(function () {
+      if (token !== state.loadToken) return;
+      persist.status = 'saved';
+      persist.savedAt = stamp();
+      renderMeta();
     }).catch(function (err) {
-      if (MS.toast) MS.toast('파일을 읽지 못했습니다: ' + err.message, 'bad');
+      if (token !== state.loadToken) return;
+      if (err && err.message === NO_IDB) {
+        persist.status = 'none';
+        renderBadge();
+        return;
+      }
+      if (persist.status === 'saving') {
+        persist.status = 'failed';
+        renderMeta();
+        if (MS.toast) MS.toast('판매 RAW를 브라우저에 저장하지 못했습니다 — 새로고침하면 기본 데이터로 돌아갑니다.', 'bad');
+        console.warn('[dashboard] 판매 RAW 저장 실패', err);
+      } else if (MS.toast) {
+        MS.toast('파일을 읽지 못했습니다: ' + err.message, 'bad');
+      }
     });
   }
 
@@ -535,6 +687,9 @@
     state.ds = MS.fromSeed(seed);
     state.a = MS.analyze(state.ds);
     D.render();
+
+    // 브라우저(IndexedDB)에 저장된 판매 RAW가 있으면 복원
+    restoreSaved();
 
     // 일별 모드
     var seg = $('dailyMode');
@@ -574,9 +729,17 @@
     });
 
     $('btnResetData').addEventListener('click', function () {
+      state.loadToken++;
+      state.origin = 'seed';
+      state.fileName = null;
+      persist.status = 'none';
+      persist.savedAt = null;
       state.ds = MS.fromSeed(seed);
       state.a = MS.analyze(state.ds);
       D.render();
+      dropSaved().catch(function (err) {
+        if (err && err.message !== NO_IDB) console.warn('[dashboard] 저장된 판매 RAW 삭제 실패', err);
+      });
       if (MS.toast) MS.toast('기본 데이터로 복원했습니다.');
     });
   };
