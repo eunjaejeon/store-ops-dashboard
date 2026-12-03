@@ -247,6 +247,9 @@ function badge(p) { return p.document.querySelector('#dataBadge').textContent; }
     /데모 데이터/.test(badge(a2)), badge(a2));
 
   /* ================= B. 실데이터 시드(11월) 위에 누적 ================= */
+  if (!fs.existsSync(path.join(root, 'data/sales-seed.js'))) {
+    console.log('SKIP 실데이터 시드 테스트 — data/sales-seed.js 없음 (공개 저장소 상태)');
+  } else {
   const disk2 = {};
   const b1 = openPage(realHtml, disk2);
   await b1.ready();
@@ -289,6 +292,7 @@ function badge(p) { return p.document.querySelector('#dataBadge').textContent; }
     ds.meta.days + '일 ' + ds.meta.rows + '행');
   check('[실데이터 복원] 배지 누적 일수', /누적 31일/.test(badge(b2)), badge(b2));
   check('[실데이터 복원] JS 오류 없음', b2.errors.length === 0, b2.errors.slice(0, 3).join(' | '));
+  }
 
   console.log('\n완료' + (process.exitCode ? ' (실패 있음)' : ''));
 })();
