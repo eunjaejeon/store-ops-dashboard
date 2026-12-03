@@ -64,6 +64,15 @@
     if (!d) return null;
     var areaKey = F.areaOf(zoneId);
     var info = F.zoneInfo(areaKey);
+    /* 매핑에 없는 존은 성별·접두로 가까운 구역을 쓴다 (구역명 미확인 대신) */
+    if (!info) {
+      var guess = /^w/.test(zoneId) ? 'w1'
+        : /^f/.test(zoneId) ? 'w1'
+          : /^m/.test(zoneId) ? 'm1'
+            : /^acc/.test(zoneId) ? 'pos'
+              : /^home/.test(zoneId) ? 'bh' : null;
+      if (guess && F.zoneInfo(guess)) { areaKey = guess; info = F.zoneInfo(guess); }
+    }
     var areaLabel = info ? info.label : '';
     var cat = (item && item.category) || '';
     var name = (item && item.name) || '';
