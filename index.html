@@ -277,21 +277,6 @@
           </div>
         </div>
 
-        <section class="card" id="dataCard">
-          <header class="card-head">
-            <div><h3>판매 RAW 데이터</h3><p class="cap">새 POS 파일(CSV·TSV·XLSX)을 끌어다 놓으면 바로 다시 계산합니다</p></div>
-            <button class="btn ghost small" id="btnResetData">기본 데이터로 복원</button>
-          </header>
-          <div class="grid grid-2" style="gap:18px">
-            <div class="drop" id="dropZone">
-              <h4>파일을 여기에 놓기</h4>
-              <p>또는 클릭해서 선택 — .csv / .tsv / .xlsx</p>
-              <div class="hint">POS ‘판매 RAW’ 헤더(판매일자·영수증번호·상품명·실결제금액 …)를 그대로 쓰면 열을 자동으로 찾습니다.</div>
-              <input type="file" id="fileInput" accept=".csv,.tsv,.txt,.xlsx,.xls" hidden />
-            </div>
-            <div class="data-list" id="dataList"></div>
-          </div>
-        </section>
 
         <section class="card" id="stockKpiCard">
           <header class="card-head">
@@ -336,6 +321,22 @@
               <div class="hint">예: 2026-12-04(금)_성수_입고정보.xlsx — 여러 날 파일을 한 번에 놓아도 됩니다</div>
               <input type="file" id="vmFile-inbound" accept=".xlsx,.xls,.csv" multiple hidden />
             </div>
+          </div>
+        </section>
+
+        <section class="card" id="dataCard">
+          <header class="card-head">
+            <div><h3>판매 RAW 데이터</h3><p class="cap">새 POS 파일(CSV·TSV·XLSX)을 끌어다 놓으면 바로 다시 계산합니다</p></div>
+            <button class="btn ghost small" id="btnResetData">기본 데이터로 복원</button>
+          </header>
+          <div class="grid grid-2" style="gap:18px">
+            <div class="drop" id="dropZone">
+              <h4>파일을 여기에 놓기</h4>
+              <p>또는 클릭해서 선택 — .csv / .tsv / .xlsx</p>
+              <div class="hint">POS ‘판매 RAW’ 헤더(판매일자·영수증번호·상품명·실결제금액 …)를 그대로 쓰면 열을 자동으로 찾습니다.</div>
+              <input type="file" id="fileInput" accept=".csv,.tsv,.txt,.xlsx,.xls" hidden />
+            </div>
+            <div class="data-list" id="dataList"></div>
           </div>
         </section>
 
