@@ -116,6 +116,7 @@ table { border-collapse: collapse; width: 100%; }
 
 .views { padding: 0 34px 60px; }
 .view { display: flex; flex-direction: column; gap: 18px; }
+.view[hidden] { display: none !important; }
 
 /* ---------- 카드 ---------- */
 .card {

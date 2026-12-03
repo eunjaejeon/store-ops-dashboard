@@ -151,7 +151,7 @@
   /* ---------- 재고 · 입고 탭 ---------- */
   var stockMode = 'risk';
   function stockRows() {
-    var items = (MS.VM && MS.VM.allItems) ? MS.VM.allItems() : ((data && data.items) || []);
+    var items = (MS.VM && MS.VM.allItems) ? MS.VM.allItems((data && data.items) || []) : ((data && data.items) || []);
     return items.map(function (it) {
       var stock = it.stock != null ? it.stock : null;
       var s2w = it.s2w || 0;
