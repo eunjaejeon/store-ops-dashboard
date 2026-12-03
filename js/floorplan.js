@@ -29,6 +29,44 @@
     return d.zones[areaKey] || null;
   };
 
+  /* ---------- 최신 조닝 도면 (M/W) ---------- */
+  F.latest = function () {
+    var d = F.data();
+    return (d && d.latest) || null;
+  };
+  F.latestSources = function () {
+    var L = F.latest();
+    return (L && L.sources) || [];
+  };
+  F.latestPlans = function () {
+    var L = F.latest();
+    return (L && L.plans) || {};
+  };
+  /* 조닝 존 → 최신 조닝 도면 블록 */
+  F.blockOf = function (zoneId) {
+    var plans = F.latestPlans();
+    var keys = ['m', 'w'];
+    for (var i = 0; i < keys.length; i++) {
+      var plan = plans[keys[i]];
+      if (!plan || !plan.blocks) continue;
+      for (var j = 0; j < plan.blocks.length; j++) {
+        var b = plan.blocks[j];
+        if ((b.zoneIds || []).indexOf(zoneId) >= 0) return { planKey: keys[i], plan: plan, block: b };
+      }
+    }
+    return null;
+  };
+  F.blockInfo = function (zoneId) {
+    var hit = F.blockOf(zoneId);
+    if (!hit) return null;
+    return {
+      area: hit.planKey, areaLabel: hit.block.label,
+      position: hit.block.position, note: hit.block.note,
+      fixtures: hit.block.fixtures, planLabel: hit.plan.label,
+      block: hit.block
+    };
+  };
+
   function pickFixture(info, type) {
     if (!info || !info.fixtures) return null;
     var fallback = null;
@@ -62,8 +100,16 @@
   F.plan = function (item, zoneId, rank) {
     var d = F.data();
     if (!d) return null;
-    var areaKey = F.areaOf(zoneId);
-    var info = F.zoneInfo(areaKey);
+    /* 1순위: 최신 M/W 조닝 도면의 블록 */
+    var bi = F.blockInfo(zoneId);
+    var areaKey, info;
+    if (bi) {
+      areaKey = bi.area;
+      info = { label: bi.areaLabel, position: bi.position, fixtures: bi.fixtures, note: bi.note };
+    } else {
+      areaKey = F.areaOf(zoneId);
+      info = F.zoneInfo(areaKey);
+    }
     /* 매핑에 없는 존은 성별·접두로 가까운 구역을 쓴다 (구역명 미확인 대신) */
     if (!info) {
       var guess = /^w/.test(zoneId) ? 'w1'
@@ -170,21 +216,31 @@
 
   /* 존 요약 — 'M3 · 아일랜드 행잉 7기 + 유리면 행잉 3기' */
   F.zoneSummary = function (zoneId) {
-    var info = F.zoneInfo(F.areaOf(zoneId));
+    var bi = F.blockInfo(zoneId);
+    var info = bi ? { label: bi.areaLabel, fixtures: bi.fixtures } : F.zoneInfo(F.areaOf(zoneId));
     if (!info) return '';
     return info.label + ' · ' + info.fixtures.map(function (f) { return f.label; }).join(' + ');
   };
 
   /* 행잉/폴딩 가능 여부 */
   F.canHang = function (zoneId) {
-    var info = F.zoneInfo(F.areaOf(zoneId));
+    var bi = F.blockInfo(zoneId);
+    var info = bi ? { fixtures: bi.fixtures } : F.zoneInfo(F.areaOf(zoneId));
     if (!info) return false;
     return info.fixtures.some(function (f) { return f.hang; });
   };
   F.canFold = function (zoneId) {
-    var info = F.zoneInfo(F.areaOf(zoneId));
+    var bi = F.blockInfo(zoneId);
+    var info = bi ? { fixtures: bi.fixtures } : F.zoneInfo(F.areaOf(zoneId));
     if (!info) return false;
     return info.fixtures.some(function (f) { return f.fold; });
+  };
+
+  /* 최신 조닝 플랜 블록 목록 (화면용) */
+  F.latestRows = function (planKey) {
+    var plan = F.latestPlans()[planKey];
+    if (!plan) return [];
+    return (plan.blocks || []).slice().sort(function (a, b) { return (a.order || 0) - (b.order || 0); });
   };
 
   /* 전체 요약 (화면·보고용) */

@@ -21,27 +21,38 @@
     }, type === 'bad' ? 4200 : 2600);
   };
 
+  var TABS = ['sales', 'customer', 'schedule', 'vm', 'ops', 'stock'];
   var TITLES = {
-    sales: ['매출 · 고객 구매 특징', '판매 RAW를 분석해 매장 고객의 구매 특징과 진열 계획을 제안합니다.'],
+    sales: ['매출 · 주간 조닝', '주차별 매출·상품군·조닝 추이와 전주 대비 급증·급락 상품을 한 화면에 봅니다.'],
+    customer: ['고객 · 동반구매', '요일·시간대·사이즈·컬러·영수증 구성과 함께 팔리는 조합을 봅니다.'],
     schedule: ['WWS · DWS 스케줄', '마오·고정휴무·희망휴무 충돌을 자동으로 막고, DWS에 붙여넣을 표를 만들어 줍니다.'],
-    vm: ['차주 레이아웃 · VM', 'B200 등급·판매·재고·입고와 주간 조닝 추이를 모아 차주 우선순위와 진열 계획을 만듭니다.']
+    vm: ['차주 레이아웃 · VM', 'B200 등급·판매·재고·입고를 모아 차주 우선순위와 진열 계획을 만듭니다.'],
+    ops: ['도면 · 조닝맵', '최신 M/W 조닝 도면과 매장 평면도의 구역·집기 구성을 봅니다.'],
+    stock: ['재고 · 입고 관리', '재고 수량·부족 상품·입고 예정과 파일 업로드를 관리합니다.']
   };
 
   function switchTab(name) {
+    if (TABS.indexOf(name) < 0) name = 'sales';
     document.querySelectorAll('.nav button').forEach(function (b) {
-      b.classList.toggle('active', b.dataset.tab === name);
+      var on = b.dataset.tab === name;
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-current', on ? 'page' : 'false');
     });
-    document.getElementById('view-sales').hidden = name !== 'sales';
-    document.getElementById('view-schedule').hidden = name !== 'schedule';
-    var vmView = document.getElementById('view-vm');
-    if (vmView) vmView.hidden = name !== 'vm';
-    if (name === 'vm' && MS.VMUI) { try { MS.VMUI.render(); } catch (e) { console.error(e); } }
+    TABS.forEach(function (key) {
+      var view = document.getElementById('view-' + key);
+      if (view) view.hidden = key !== name;
+    });
+    if ((name === 'vm' || name === 'ops' || name === 'stock') && MS.VMUI) {
+      try { MS.VMUI.render(); } catch (e) { console.error(e); }
+    }
+    if (name === 'customer' && MS.Dashboard) { try { MS.Dashboard.resize(); } catch (e) {} }
     var t = TITLES[name] || TITLES.sales;
     document.getElementById('pageTitle').textContent = t[0];
     document.getElementById('pageSub').textContent = t[1];
     window.scrollTo(0, 0);
     try { localStorage.setItem('seongsuiro.tab', name); } catch (e) {}
   }
+  MS.showTab = switchTab;
 
   document.addEventListener('DOMContentLoaded', function () {
     toastWrap = document.getElementById('toastWrap');
@@ -51,7 +62,7 @@
     });
 
     document.getElementById('btnJumpUpload').addEventListener('click', function () {
-      switchTab('sales');
+      switchTab('stock');
       var card = document.getElementById('dataCard');
       card.scrollIntoView({ behavior: 'smooth', block: 'center' });
       setTimeout(function () { document.getElementById('dropZone').classList.add('over'); }, 350);

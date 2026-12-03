@@ -114,6 +114,20 @@ waitReady().then(() => {
   tabBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
   check('탭 전환', q('#view-schedule').hidden === false && q('#view-sales').hidden === true);
 
+  // 페이지 목차 (6개)
+  check('목차 6개', qa('.nav button').length === 6, qa('.nav button').length);
+  const opsBtn = document.querySelector('.nav button[data-tab="ops"]');
+  opsBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+  check('도면·조닝맵 탭', q('#view-ops').hidden === false && q('#view-vm').hidden === true);
+  const stockBtn = document.querySelector('.nav button[data-tab="stock"]');
+  stockBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+  check('재고·입고 탭', q('#view-stock').hidden === false && q('#view-ops').hidden === true);
+  check('재고 KPI 카드', qa('#stockKpi .kpi').length >= 3, qa('#stockKpi .kpi').length);
+  check('재고 표 행', qa('#stockTable tbody tr').length > 0, qa('#stockTable tbody tr').length);
+  const custBtn = document.querySelector('.nav button[data-tab="customer"]');
+  custBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+  check('고객·동반구매 탭', q('#view-customer').hidden === false && q('#view-stock').hidden === true);
+
   // ---- VM 탭 ----
   const vmBtn = document.querySelector('.nav button[data-tab="vm"]');
   vmBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
@@ -135,6 +149,10 @@ waitReady().then(() => {
   check('존 카드에 재고 수량', /재고 [\d,]+개|재고 미입력/.test(q('#vmZones').textContent), '');
   check('VP 고정 태그', /VP 고정/.test(q('#vmZones').textContent));
   check('도면 구역 카드 9개', qa('#vmFloorZones .floor-card').length === 9, qa('#vmFloorZones .floor-card').length);
+  check('최신 M/W 조닝 플랜', qa('#vmFloorZones .plan-col').length === 2 && qa('#vmFloorZones .blk').length >= 30,
+    qa('#vmFloorZones .plan-col').length + ' / ' + qa('#vmFloorZones .blk').length);
+  check('최신 조닝 블록 이름', /CITY LEISURE/.test(q('#vmFloorZones').textContent) &&
+    /NEO GRUNGE/.test(q('#vmFloorZones').textContent) && /POET GIRL/.test(q('#vmFloorZones').textContent));
   check('도면 집기 표시', /아일랜드 행잉|유리면 행잉|선반/.test(q('#vmFloorZones').textContent));
   check('VP 고정 카드 3개', qa('#vmVpFixed .vp-card').length === 3, qa('#vmVpFixed .vp-card').length);
   check('VP 고정 품목', qa('#vmVpFixed .vp-pin').length >= 10, qa('#vmVpFixed .vp-pin').length);

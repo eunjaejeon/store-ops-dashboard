@@ -17,10 +17,14 @@
       <div class="mark">성수이로<span>STORE OPS</span></div>
       <div class="sub">무신사 스탠다드 성수이로점</div>
     </div>
-    <nav class="nav">
-      <button data-tab="sales" class="active"><span class="no">01</span>매출 · 고객 인사이트</button>
-      <button data-tab="schedule"><span class="no">02</span>WWS · DWS 스케줄</button>
-      <button data-tab="vm"><span class="no">03</span>레이아웃 · VM</button>
+    <p class="nav-title">목차</p>
+    <nav class="nav" aria-label="페이지 목차">
+      <button data-tab="sales" class="active"><span class="no">01</span>매출 · 주간 조닝</button>
+      <button data-tab="customer"><span class="no">02</span>고객 · 동반구매</button>
+      <button data-tab="schedule"><span class="no">03</span>WWS · DWS 스케줄</button>
+      <button data-tab="vm"><span class="no">04</span>차주 레이아웃 · VM</button>
+      <button data-tab="ops"><span class="no">05</span>도면 · 조닝맵</button>
+      <button data-tab="stock"><span class="no">06</span>재고 · 입고 관리</button>
     </nav>
     <div class="rail-foot">
       <div><strong>데이터</strong> · 판매 RAW (POS)</div>
@@ -111,6 +115,17 @@
           <div id="moversFade" style="margin-top:14px"></div>
         </section>
 
+      </section>
+
+      <!-- ================= 고객 · 동반구매 ================= -->
+      <section class="view" id="view-customer" hidden>
+        <div class="hero">
+          <div>
+            <p class="eyebrow">CUSTOMER &amp; BASKET</p>
+            <h2>고객 구매 특징과 동반구매</h2>
+            <p class="lede">요일·시간대·사이즈·컬러·영수증 구성을 보고, 함께 팔리는 조합으로 진열 아이디어를 뽑습니다.</p>
+          </div>
+        </div>
         <div class="grid grid-3">
           <section class="card span-2">
             <header class="card-head">
@@ -216,6 +231,52 @@
           <div style="overflow:auto"><table class="data" id="topTable"></table></div>
         </section>
 
+      </section>
+
+      <!-- ================= 판매 RAW (재고·입고 탭으로 이동) ================= -->
+
+      <!-- ================= 도면 · 조닝맵 ================= -->
+      <section class="view" id="view-ops" hidden>
+        <div class="hero">
+          <div>
+            <p class="eyebrow">FLOOR &amp; ZONING</p>
+            <h2>최신 조닝 도면과 구역별 집기</h2>
+            <p class="lede">성수이로점 M/W 조닝 도면과 매장 평면도로 구역·집기(벽면 행잉 / 아일랜드 / 테이블 / 선반)를 정리했습니다.</p>
+          </div>
+          <div class="hero-meta">
+            <div><b>M</b> SEONGSU IRO ZONNING PLAN (M)</div>
+            <div><b>W</b> SEONGSU IRO ZONNING PLAN (W 공통)</div>
+            <div style="opacity:.75">집기 치수·패널: 조닝맵 확정본(4월 오픈)</div>
+          </div>
+        </div>
+
+        <section class="card" id="vmFloorCard">
+          <header class="card-head">
+            <div><h3>도면 기반 전개 — 최신 조닝 · 구역별 집기</h3><p class="cap">최신 M/W 조닝 도면 + 매장 평면도 판독 · 어느 구역 어느 집기에 행잉/폴딩할지</p></div>
+            <span class="tag" id="vmFloorSource">—</span>
+          </header>
+          <div id="vmFloorZones" class="floor-grid"></div>
+          <p class="cap" id="vmFloorNote" style="margin-top:10px;line-height:1.7"></p>
+        </section>
+
+        <section class="card">
+          <header class="card-head">
+            <div><h3>조닝맵 기준표</h3><p class="cap">존 이름·성별·카테고리·용량 — 켜고 끄기·용량 조정이 배치에 바로 반영됩니다</p></div>
+          </header>
+          <div class="tbl-wrap" style="max-height:520px"><table class="data" id="vmZonesTable"></table></div>
+          <p class="cap" style="margin-top:8px">표시 이름은 조닝맵의 <b>조닝 이름 + 코드</b>(예: NEO GRUNGE (M3)) 기준입니다. VP 3개 존은 11월 고정 레이아웃으로 표시됩니다.</p>
+        </section>
+      </section>
+
+      <section class="view" id="view-stock" hidden>
+        <div class="hero">
+          <div>
+            <p class="eyebrow">STOCK &amp; INBOUND</p>
+            <h2>재고 수량과 입고 예정</h2>
+            <p class="lede">B200·재고 시트와 드라이브 입고정보를 합쳐 재고 주수·결품 임박·과다·입고 예정을 봅니다.</p>
+          </div>
+        </div>
+
         <section class="card" id="dataCard">
           <header class="card-head">
             <div><h3>판매 RAW 데이터</h3><p class="cap">새 POS 파일(CSV·TSV·XLSX)을 끌어다 놓으면 바로 다시 계산합니다</p></div>
@@ -231,6 +292,63 @@
             <div class="data-list" id="dataList"></div>
           </div>
         </section>
+
+        <section class="card" id="stockKpiCard">
+          <header class="card-head">
+            <div><h3>재고 · 입고 현황</h3><p class="cap">B200·재고 시트와 드라이브 입고정보 기준 · 재고 미입력 품번은 따로 표시</p></div>
+            <span class="tag dark" id="stockUpdatedTag">—</span>
+          </header>
+          <div class="kpi-grid" id="stockKpi"></div>
+        </section>
+
+        <section class="card" id="stockTableCard">
+          <header class="card-head">
+            <div><h3>재고 부족 · 결품 임박 상품</h3><p class="cap">재고 주수(주) 낮은 순 · 입고 예정일 함께 표시</p></div>
+            <div class="seg" id="stockSeg">
+              <button data-s="risk" class="on">부족·결품</button>
+              <button data-s="over">재고 과다</button>
+              <button data-s="inbound">입고 예정</button>
+            </div>
+          </header>
+          <div class="tbl-wrap" style="max-height:520px"><table class="data" id="stockTable"></table></div>
+        </section>
+
+        <section class="card">
+          <header class="card-head">
+            <div><h3>데이터 갱신</h3><p class="cap">B200 · 재고 · 입고 파일을 올리면 계획을 다시 계산합니다</p></div>
+          </header>
+          <div class="grid grid-3">
+            <div class="drop" id="vmDrop-b200">
+              <h4>B200 등급표</h4>
+              <p>HERO · HERO SUB · 핵심 · RANK 열이 있는 시트</p>
+              <div class="hint">예: ● 상품컨트롤_12월 B200</div>
+              <input type="file" id="vmFile-b200" accept=".xlsx,.xls,.csv" hidden />
+            </div>
+            <div class="drop" id="vmDrop-stock">
+              <h4>재고</h4>
+              <p>품번 · 재고수량</p>
+              <div class="hint">예: 매장 재고현황(시트4) — 여러 파일 동시 선택 가능</div>
+              <input type="file" id="vmFile-stock" accept=".xlsx,.xls,.csv" multiple hidden />
+            </div>
+            <div class="drop" id="vmDrop-inbound">
+              <h4>입고 예정</h4>
+              <p>스타일컬러코드 · 요청수량 · 매장명</p>
+              <div class="hint">예: 2026-12-04(금)_성수_입고정보.xlsx — 여러 날 파일을 한 번에 놓아도 됩니다</div>
+              <input type="file" id="vmFile-inbound" accept=".xlsx,.xls,.csv" multiple hidden />
+            </div>
+          </div>
+        </section>
+
+        <div class="grid grid-2" style="margin-top:16px">
+          <section class="card">
+            <header class="card-head"><div><h3>데이터</h3><p class="cap">무엇을 보고 계획을 만들었는지</p></div></header>
+            <div class="data-list" id="vmDataList"></div>
+          </section>
+          <section class="card">
+            <header class="card-head"><div><h3>히어로 허브 회복</h3><p class="cap">26FW · 오프라인 입고 예정</p></div></header>
+            <div id="vmHeroList"></div>
+          </section>
+        </div>
       </section>
 
       <!-- ================= 스케줄 탭 ================= -->
@@ -326,14 +444,6 @@
           <div id="vmDisplay"></div>
         </section>
 
-        <section class="card" id="vmFloorCard">
-          <header class="card-head">
-            <div><h3>도면 기반 전개 — 구역별 집기</h3><p class="cap">성수이로점 평면도 판독 · 어느 구역 어느 집기에 행잉/폴딩할지</p></div>
-            <span class="tag" id="vmFloorSource">—</span>
-          </header>
-          <div id="vmFloorZones" class="floor-grid"></div>
-          <p class="cap" id="vmFloorNote" style="margin-top:10px;line-height:1.7"></p>
-        </section>
 
         <section class="card" id="vmVpCard">
           <header class="card-head">
@@ -351,29 +461,18 @@
           <pre class="report-box" id="vmReport"></pre>
         </section>
 
-        <div class="grid grid-3">
-          <section class="card span-2">
+        <div class="grid grid-2">
+          <section class="card">
             <header class="card-head">
               <div><h3>차주 레이아웃 계획 — 존별 배치</h3><p class="cap">B200 등급 · 판매 속도 · 재고 · 입고를 함께 본 배치안</p></div>
               <span class="tag" id="vmUpdatedTag">갱신 <b id="vmUpdated">-</b></span>
             </header>
             <div id="vmZones" class="zone-grid"></div>
           </section>
-
-          <div style="display:flex;flex-direction:column;gap:16px">
-            <section class="card">
-              <header class="card-head"><div><h3>등급 구성</h3><p class="cap">B200 HERO · SUB · 핵심 · RANK · ORDER</p></div></header>
-              <div id="vmTiers"></div>
-            </section>
-            <section class="card">
-              <header class="card-head"><div><h3>데이터</h3><p class="cap">무엇을 보고 계획을 만들었는지</p></div></header>
-              <div class="data-list" id="vmDataList"></div>
-            </section>
-            <section class="card">
-              <header class="card-head"><div><h3>히어로 허브 회복</h3><p class="cap">26FW · 오프라인 입고 예정</p></div></header>
-              <div id="vmHeroList"></div>
-            </section>
-          </div>
+          <section class="card">
+            <header class="card-head"><div><h3>등급 구성</h3><p class="cap">B200 HERO · SUB · 핵심 · RANK · ORDER</p></div></header>
+            <div id="vmTiers"></div>
+          </section>
         </div>
 
         <section class="card">
@@ -386,42 +485,11 @@
           <div class="tbl-wrap" style="max-height:520px"><table class="data" id="vmPlanTable"></table></div>
         </section>
 
-        <div class="grid grid-2">
-          <section class="card">
-            <header class="card-head"><div><h3>조닝맵</h3><p class="cap">11월 인스토어 플랜 존 구성 · 켜고 끄기·용량 조정</p></div></header>
-            <div class="tbl-wrap" style="max-height:420px"><table class="data" id="vmZonesTable"></table></div>
-          </section>
-          <section class="card">
-            <header class="card-head"><div><h3>VM 원칙</h3><p class="cap">켜 둔 원칙이 배치에 반영됩니다</p></div></header>
-            <div id="vmRules"></div>
-          </section>
-        </div>
-
         <section class="card">
-          <header class="card-head">
-            <div><h3>데이터 갱신</h3><p class="cap">B200 · 재고 · 입고 파일을 올리면 계획을 다시 계산합니다</p></div>
-          </header>
-          <div class="grid grid-3">
-            <div class="drop" id="vmDrop-b200">
-              <h4>B200 등급표</h4>
-              <p>HERO · HERO SUB · 핵심 · RANK 열이 있는 시트</p>
-              <div class="hint">예: ● 상품컨트롤_12월 B200</div>
-              <input type="file" id="vmFile-b200" accept=".xlsx,.xls,.csv" hidden />
-            </div>
-            <div class="drop" id="vmDrop-stock">
-              <h4>재고</h4>
-              <p>품번 · 재고수량</p>
-              <div class="hint">예: 매장 재고현황(시트4) — 여러 파일 동시 선택 가능</div>
-              <input type="file" id="vmFile-stock" accept=".xlsx,.xls,.csv" multiple hidden />
-            </div>
-            <div class="drop" id="vmDrop-inbound">
-              <h4>입고 예정</h4>
-              <p>스타일컬러코드 · 요청수량 · 매장명</p>
-              <div class="hint">예: 2026-12-04(금)_성수_입고정보.xlsx — 여러 날 파일을 한 번에 놓아도 됩니다</div>
-              <input type="file" id="vmFile-inbound" accept=".xlsx,.xls,.csv" multiple hidden />
-            </div>
-          </div>
+          <header class="card-head"><div><h3>VM 원칙</h3><p class="cap">켜 둔 원칙이 배치에 반영됩니다</p></div></header>
+          <div id="vmRules"></div>
         </section>
+
       </section>
 
     </div>

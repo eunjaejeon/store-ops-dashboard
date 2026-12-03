@@ -143,8 +143,81 @@
     renderZonesEditor();
     renderRules();
     renderHero();
+    renderStock();
     U.renderInsights(weekly);
   };
+
+
+  /* ---------- 재고 · 입고 탭 ---------- */
+  var stockMode = 'risk';
+  function stockRows() {
+    var items = (MS.VM && MS.VM.allItems) ? MS.VM.allItems() : ((data && data.items) || []);
+    return items.map(function (it) {
+      var stock = it.stock != null ? it.stock : null;
+      var s2w = it.s2w || 0;
+      var weekly = s2w > 0 ? s2w / 2 : 0;
+      var cover = stock == null ? null : (stock === 0 ? 0 : (weekly > 0 ? stock / weekly : null));
+      return {
+        code: it.code, name: it.name, tier: it.tier || '', category: it.category || '',
+        stock: stock, cover: cover, inQty: it.inQty || 0, inDate: it.inDate || '',
+        sellThrough: it.sellThrough
+      };
+    });
+  }
+  function isRisk(x) {
+    return x.stock != null && (x.stock === 0 || (x.cover != null && x.cover < 2) || x.stock <= 3);
+  }
+  function stockKpi(list) {
+    var box = $('stockKpi');
+    if (!box) return;
+    var withStock = list.filter(function (x) { return x.stock != null; });
+    var risk = list.filter(isRisk);
+    var over = list.filter(function (x) { return x.stock != null && x.cover != null && x.cover >= 8; });
+    var inbound = list.filter(function (x) { return x.inQty > 0; });
+    var inQty = inbound.reduce(function (a, x) { return a + x.inQty; }, 0);
+    var m = (data && data.meta) || {};
+    var cards = [
+      ['재고 입력', MS.num(withStock.length) + '종', '미입력 ' + MS.num(list.length - withStock.length) + '종 · B200 ' + MS.num(list.length) + '종'],
+      ['결품 · 2주 미만', MS.num(risk.length) + '종', '재고 0 포함 · 앞열·리필 우선'],
+      ['재고 과다', MS.num(over.length) + '종', '8주 이상 · 후면·하단으로'],
+      ['입고 예정', MS.num(inbound.length) + '종', MS.num(inQty) + '개' + (m.inboundDate ? ' · ' + m.inboundDate : '')]
+    ];
+    box.innerHTML = cards.map(function (c) {
+      return '<div class="kpi"><div class="kpi-label">' + c[0] + '</div>' +
+        '<div class="kpi-value">' + c[1] + '</div><div class="kpi-sub">' + esc(c[2]) + '</div></div>';
+    }).join('');
+    var tag = $('stockUpdatedTag');
+    if (tag) tag.textContent = (state && state.lastInbound) || (m.inboundDate ? '입고 ' + m.inboundDate : '재고 ' + (m.stockSource || '-'));
+  }
+  function renderStock() {
+    if (!$('stockTable')) return;
+    var list = stockRows();
+    stockKpi(list);
+    var rows;
+    if (stockMode === 'over') {
+      rows = list.filter(function (x) { return x.stock != null && x.cover != null && x.cover >= 8; })
+        .sort(function (a, b) { return b.cover - a.cover; });
+    } else if (stockMode === 'inbound') {
+      rows = list.filter(function (x) { return x.inQty > 0; })
+        .sort(function (a, b) { return (b.inQty - a.inQty); });
+    } else {
+      rows = list.filter(isRisk)
+        .sort(function (a, b) { return (a.stock - b.stock) || ((a.cover == null ? 99 : a.cover) - (b.cover == null ? 99 : b.cover)); });
+    }
+    var head = '<thead><tr><th style="width:34px">#</th><th>품번</th><th>품명</th><th>등급</th>' +
+      '<th class="num">재고</th><th class="num">재고 주수</th><th class="num">입고 예정</th><th>입고일</th></tr></thead>';
+    var body = rows.slice(0, 80).map(function (r, i) {
+      var cls = r.stock === 0 ? 'zi-stock out' : (r.cover != null && r.cover < 2 ? 'zi-stock risk' : (r.cover != null && r.cover >= 8 ? 'zi-stock over' : 'zi-stock ok'));
+      return '<tr><td>' + (i + 1) + '</td><td class="mono">' + esc(r.code) + '</td><td>' + esc(r.name || '') + '</td>' +
+        '<td>' + esc(r.tier) + '</td>' +
+        '<td class="num"><span class="' + cls + '">' + (r.stock == null ? '미입력' : MS.num(r.stock) + '개') + '</span></td>' +
+        '<td class="num">' + (r.cover == null ? '—' : r.cover.toFixed(1) + '주') + '</td>' +
+        '<td class="num">' + (r.inQty ? MS.num(r.inQty) + '개' : '—') + '</td>' +
+        '<td>' + esc(r.inDate || '—') + '</td></tr>';
+    }).join('');
+    $('stockTable').innerHTML = head + '<tbody>' + (body || '<tr><td colspan="8" class="cap">해당 상품이 없습니다. 재고 파일을 올리면 채워집니다.</td></tr>') + '</tbody>';
+  }
+  U.setStockMode = function (mode) { stockMode = mode; renderStock(); U.renderInsights(weekly); };
 
   function renderBar() {
     var d = MS.Sched.parseKey(state.weekStart);
@@ -538,8 +611,29 @@
     if (!d) { box.innerHTML = '<p class="empty">도면 데이터가 없습니다.</p>'; return; }
     var src = $('vmFloorSource');
     if (src) src.textContent = d.meta.source;
+
+    /* 최신 M/W 조닝 도면 블록 */
+    var latest = '';
+    var plans = MS.Floorplan.latestPlans();
+    ['m', 'w'].forEach(function (pk) {
+      var plan = plans[pk];
+      if (!plan) return;
+      var blocks = MS.Floorplan.latestRows(pk);
+      latest += '<div class="plan-col"><div class="plan-head"><b>' + esc(plan.label) + '</b>' +
+        '<span class="sub">입구 · ' + esc(plan.entrance || '') + '</span></div>' +
+        '<div class="block-list">' + blocks.map(function (b) {
+          return '<div class="blk"><span class="blk-order">' + (b.order || '') + '</span>' +
+            '<div class="blk-body"><b>' + esc(b.label) + '</b>' +
+            '<span class="sub">' + esc((b.fixtures || []).map(function (f) { return f.label; }).join(' + ')) + '</span>' +
+            '<span class="blk-pos">' + esc(b.position || '') + '</span></div></div>';
+        }).join('') + '</div></div>';
+    });
+    if (latest) {
+      latest = '<div class="plan-grid">' + latest + '</div>' +
+        '<p class="cap" style="margin:2px 0 12px">최신 조닝 도면(M·W)의 구역 순서 = 입구에서 안쪽으로. 아래 카드는 매장 전체 구역 집기 요약입니다.</p>';
+    }
     var rows = MS.Floorplan.summaryRows();
-    box.innerHTML = rows.map(function (r) {
+    box.innerHTML = latest + rows.map(function (r) {
       var lis = r.fixtures.map(function (f) {
         return '<li><b>' + esc(f.label) + '</b>' +
           (f.hang ? ' <span class="tag green">행잉</span>' : '') +
@@ -554,7 +648,9 @@
     var note = $('vmFloorNote');
     if (note) {
       var st = d.store || {};
+      var src = (MS.Floorplan.latestSources() || []).map(function (x) { return x.label; }).join(' · ');
       note.innerHTML = '면적 ' + esc(st.salesArea || '') + ' · 피팅룸 ' + esc(st.fittingRoom || '') + ' · 저장 ' + esc(st.storage || '') +
+        (src ? '<br>최신 기준: ' + esc(src) : '') +
         '<br>※ ' + (d.assumptions || []).join(' ');
     }
   }
@@ -828,6 +924,14 @@
     $('vmSearch').addEventListener('input', function (e) {
       filter = e.target.value.trim().toLowerCase();
       renderPlanTable();
+    });
+    var sseg = $('stockSeg');
+    if (sseg) sseg.addEventListener('click', function (e) {
+      var b = e.target.closest('button');
+      if (!b) return;
+      [].forEach.call(sseg.children, function (x) { x.classList.remove('on'); });
+      b.classList.add('on');
+      U.setStockMode(b.dataset.s);
     });
     $('vmExport').addEventListener('click', function (e) {
       var b = e.target.closest('button');

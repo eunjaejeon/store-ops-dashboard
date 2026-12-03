@@ -49,15 +49,17 @@ function plan(over) {
   return F.plan(Object.assign({ name: '', category: '아우터', cover: 3, stock: 40 }, over), over.zone || 'm3-ng', 1);
 }
 const p1 = plan({ name: '구스 다운 푸퍼 숏 패딩 재킷', category: '아우터', zone: 'm3-ng' });
-check('M3 다운 재킷 → 행잉', /행잉/.test(p1.method) && /M3/.test(p1.place), p1.place + ' / ' + p1.method);
+check('M3(NEO GRUNGE) 다운 재킷 → 행잉', /행잉/.test(p1.method) && /NEO GRUNGE/.test(p1.place), p1.place + ' / ' + p1.method);
 const p2 = plan({ name: '크루 넥 니트', category: '니트·가디건', zone: 'm2-ww2' });
-check('M2 니트 → 폴딩', p2.method === '폴딩' && /M2/.test(p2.place), p2.place + ' / ' + p2.method);
+check('M2(WORK WEAR) 니트 → 폴딩', p2.method === '폴딩' && /WORK WEAR/.test(p2.place), p2.place + ' / ' + p2.method);
 const p3 = plan({ name: '원피스', category: '원피스·스커트', zone: 'w2-dg' });
-check('W2 원피스 → 곡선 벽 행잉', /행잉/.test(p3.method) && /W2/.test(p3.place), p3.place);
+check('W2(DOWNTOWN GIRL) 원피스 → 행잉', /행잉/.test(p3.method) && /DOWNTOWN GIRL/.test(p3.place), p3.place);
+const p3b = plan({ name: '캐시미어 코트', category: '아우터', zone: 'vp-poet' });
+check('POET GIRL VP → 곡선 벽 행잉', /POET GIRL/.test(p3b.place) && /곡선 벽/.test(p3b.fixture || '') || /곡선 벽/.test(p3b.place), p3b.place + ' / ' + (p3b.fixture || ''));
 const p4 = plan({ name: '디퓨저', category: '홈', zone: 'home' });
 check('홈 → 선반', p4.method === '선반' && /Beauty/.test(p4.place), p4.place);
 const p5 = plan({ name: '레더 벨트', category: '액세서리', zone: 'acc' });
-check('액세서리 → 계산대', /카운터|계산대/.test(p5.place), p5.place);
+check('액세서리 → UNDER WEAR & ACC 벽면', /UNDER WEAR & ACC/.test(p5.place) && /벽면|선반/.test(p5.place), p5.place);
 
 /* 재고 반영 */
 const risk = F.plan({ name: '라이트 다운 재킷', category: '아우터', cover: 1.2, stock: 5 }, 'm3-ng', 1);
@@ -67,7 +69,11 @@ check('재고 8주 이상 → 후면·하단', /후면|하단/.test(over.why), o
 const incoming = F.plan({ name: '라이트 다운 재킷', category: '아우터', cover: 3, stock: 20, inQty: 12 }, 'm3-ng', 1);
 check('당주 입고 → 입구 쪽', /입고/.test(incoming.why), incoming.why);
 
-check('존 요약 문구', /아일랜드/.test(F.zoneSummary('m3-ng')), F.zoneSummary('m3-ng'));
+check('존 요약 문구', /NEO GRUNGE/.test(F.zoneSummary('m3-ng')) && /아일랜드/.test(F.zoneSummary('m3-ng')), F.zoneSummary('m3-ng'));
+check('최신 M/W 조닝 도면 반영', (F.latestRows('m').length >= 15) && (F.latestRows('w').length >= 12),
+  F.latestRows('m').length + ' / ' + F.latestRows('w').length);
+check('최신 도면 블록 매핑', F.blockInfo('m3-ng').areaLabel === 'NEO GRUNGE' && F.blockInfo('vp-poet').areaLabel.indexOf('POET GIRL') === 0,
+  F.blockInfo('m3-ng').areaLabel + ' / ' + F.blockInfo('vp-poet').areaLabel);
 check('행잉/폴딩 가능 여부', F.canHang('m3-ng') && F.canFold('m1-al') && F.canFold('bh'),
   [F.canHang('m3-ng'), F.canFold('m1-al'), F.canFold('bh')].join(','));
 check('도면 판독 전제 기록', (d.assumptions || []).length >= 2, (d.assumptions || []).length + '개');
