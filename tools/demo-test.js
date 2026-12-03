@@ -7,11 +7,9 @@ const root = path.join(__dirname, '..');
 let html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 
 // 실데이터 스크립트 제거 (공개 저장소에 올렸을 때와 같은 상태)
+// — index.html 의 <script src="…?v=…"> 캐시 버스터가 바뀌어도 계속 잡히도록 정규식으로 지운다.
 html = html
-  .replace('<script src="data/store-data.js"></script>', '')
-  .replace('<script src="data/sales-seed.js"></script>', '')
-  .replace('<script src="data/vm-data.js"></script>', '')
-  .replace('<script src="data/zoning-seed.js"></script>', '')
+  .replace(/<script src="data\/(store-data|sales-seed|vm-data|zoning-seed|floorplan-data)\.js[^"]*"><\/script>/g, '')
   .replace('<script src="vendor/chart.umd.min.js"></script>',
     '<script>window.Chart = function () { return { destroy: function () {} }; };</script>')
   .replace('<script src="vendor/xlsx.full.min.js"></script>', '<script>window.XLSX = null;</script>');

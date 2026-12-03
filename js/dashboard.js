@@ -435,7 +435,9 @@
       var tail = persist.status === 'saved' ? ' · 저장됨'
         : persist.status === 'saving' ? ' · 저장 중…'
         : persist.status === 'failed' ? ' · 저장 안 됨' : '';
-      text = (state.fileName || m.source || '업로드 데이터') + ' · ' + MS.num(m.rows) + '행' + tail;
+      /* 누적 일수를 앞에 두어 며칠치가 쌓였는지 바로 보이게 한다 */
+      text = (m.days ? '누적 ' + m.days + '일 · ' : '') +
+        (state.fileName || m.source || '업로드 데이터') + ' · ' + MS.num(m.rows) + '행' + tail;
       badge.className = 'badge';
     } else {
       text = (MS.DATA_MODE === 'demo' ? '데모 데이터 · ' : '') +
@@ -443,15 +445,24 @@
       badge.className = MS.DATA_MODE === 'demo' ? 'badge warn' : 'badge';
     }
     span.textContent = text;
+    badge.setAttribute('title', text);
   }
 
   /* ---------------- 데이터 정보 ---------------- */
+  function lastUpload(m) {
+    var up = m && m.merge && m.merge.uploads;
+    return up && up.length ? up[up.length - 1] : null;
+  }
+
   function renderMeta() {
     var m = state.ds.meta;
+    var up = state.origin === 'upload' ? lastUpload(m) : null;
     $('heroMeta').innerHTML =
-      '<div><b>' + MS.labelShort(m.period.from) + ' – ' + MS.labelShort(m.period.to) + '</b> (' + m.days + '일)</div>' +
+      '<div><b>' + MS.labelShort(m.period.from) + ' – ' + MS.labelShort(m.period.to) + '</b> (' + m.days + '일' +
+        (state.origin === 'upload' ? ' 누적' : '') + ')</div>' +
       '<div>영수증 <b>' + MS.num(m.receipts) + '</b>건 · 상품 <b>' + MS.num(m.styles) + '</b>종</div>' +
-      '<div style="opacity:.75">' + esc(m.source) + '</div>';
+      '<div style="opacity:.75">' + esc(m.source) +
+        (up && up.file ? ' · 최근 ' + esc(up.file) : '') + '</div>';
     $('heroTitle').textContent = (m.period.from.slice(5, 7) | 0) + '월 매출과 고객 구매 특징';
 
     renderBadge();
@@ -468,6 +479,19 @@
       ['생성', m.generatedAt || '-']
     ];
     if (state.origin === 'upload') {
+      var info = m.merge || {};
+      if (info.uploads && info.uploads.length) {
+        var tail = info.uploads.length > 1 ? ' · 업로드 ' + info.uploads.length + '회' : '';
+        rows.push(['누적', m.days + '일 (' + MS.labelShort(m.period.from) + '~' + MS.labelShort(m.period.to) + ')' + tail]);
+        if (up) rows.push(['최근 업로드', up.file + (up.at ? ' · ' + up.at : '')]);
+        if (info.replaced && info.replaced.length) {
+          rows.push(['교체된 날짜', info.replaced.map(MS.labelShort).join(', ') + ' — 기존 행 삭제 후 새 파일로 교체']);
+        }
+        if (info.baseline) {
+          rows.push(['기준 데이터', MS.labelShort(info.baseline.from) + '~' + MS.labelShort(info.baseline.to) +
+            ' ' + MS.num(info.baseline.rows) + '행 위에 누적']);
+        }
+      }
       rows.push(['저장', persist.status === 'saved' ? '브라우저에 저장됨 · ' + (persist.savedAt || '') :
         persist.status === 'saving' ? '저장 중…' : '저장 안 됨 (새로고침 시 기본 데이터)']);
     }
@@ -605,14 +629,47 @@
       persist.status = 'saved';
       persist.savedAt = rec.savedAt || null;
       D.setDataset(rec.ds);
-      if (MS.toast) MS.toast('저장된 판매 RAW를 불러왔습니다 · ' + (state.fileName ? state.fileName + ' · ' : '') + MS.num(rec.ds.meta.rows) + '행', 'good');
+      if (MS.toast) MS.toast('저장된 판매 RAW를 불러왔습니다 · 누적 ' + rec.ds.meta.days + '일 · ' + MS.num(rec.ds.meta.rows) + '행', 'good');
     }).catch(function (err) {
       if (err && err.message === NO_IDB) return;
       console.warn('[dashboard] 저장된 판매 RAW 복원 실패', err);
     });
   }
 
-  /* ---------------- 파일 업로드 ---------------- */
+  /* ---------------- 파일 업로드 (날짜별 누적) ---------------- */
+
+  /* 데모 데이터인지 — 데모와 실제 판매 데이터는 절대 섞지 않는다 */
+  function isDemoDataset(ds) {
+    var m = (ds && ds.meta) || {};
+    return /데모/.test(String(m.source || '')) || /데모/.test(String(m.store || ''));
+  }
+
+  /* 새 파일을 쌓을 기준 데이터 — 사용자가 올린 데이터(또는 그 누적본)면 그것,
+     아직 아무것도 올리지 않았다면 기본/시드 데이터. 단 데모 데이터는 기준에서 뺀다. */
+  function mergeBase() {
+    var ds = state.ds;
+    if (!ds || !ds.rows || !ds.rows.length) return null;
+    if (state.origin === 'upload' || (ds.meta && ds.meta.isUserUpload)) return ds;
+    if (isDemoDataset(ds)) return null;
+    return ds;
+  }
+
+  function dayRange(from, to) {
+    if (!from) return '';
+    if (!to || from === to) return MS.labelShort(from);
+    return MS.labelShort(from) + '–' + MS.labelShort(to);
+  }
+
+  function mergeMessage(res, base) {
+    var m = res.ds.meta;
+    var up = lastUpload(m);
+    var head = up ? dayRange(up.from, up.to) : dayRange(m.period.from, m.period.to);
+    var tail = dayRange(m.period.from, m.period.to) + ' · 누적 ' + m.days + '일 · ' + MS.num(m.rows) + '행';
+    if (!base) return head + ' 데이터 적용 완료 · ' + tail;
+    if (res.replaced && res.replaced.length) return head + ' 기존 데이터 교체 후 병합 완료 · ' + tail;
+    return head + ' 데이터 추가 · ' + tail;
+  }
+
   function readFile(file) {
     var lower = String(file.name || '').toLowerCase();
     if (/\.(xlsx|xls)$/.test(lower)) {
@@ -649,12 +706,23 @@
     var token = state.loadToken;
     readFile(file).then(function (ds) {
       token = ++state.loadToken;
+      var base = mergeBase();
+      var res;
+      try {
+        /* 같은 날짜가 이미 있으면 그 날짜 행을 지우고 새 파일로 교체한 뒤 병합 */
+        res = MS.mergeDatasets(base, ds, { file: file.name, at: stamp() });
+      } catch (err) {
+        console.warn('[dashboard] 데이터 병합 실패 — 이번 파일로 교체합니다', err);
+        ds.meta.isUserUpload = true;
+        res = { ds: ds, added: ds.days.slice(), replaced: [] };
+        base = null;
+      }
       state.origin = 'upload';
       state.fileName = file.name;
       persist.status = 'saving';
       persist.savedAt = null;
-      D.setDataset(ds, file.name + ' 적용 완료 · ' + MS.num(ds.meta.rows) + '행');
-      return saveRaw(ds, file.name, token);
+      D.setDataset(res.ds, mergeMessage(res, base));
+      return saveRaw(res.ds, file.name, token);
     }).then(function () {
       if (token !== state.loadToken) return;
       persist.status = 'saved';

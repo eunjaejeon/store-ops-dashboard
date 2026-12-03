@@ -305,6 +305,142 @@
     return { meta: meta, days: seed.days.slice(), styles: seed.styles, rows: seed.rows };
   };
 
+  function nowStamp() {
+    var d = new Date();
+    function p(n) { return (n < 10 ? '0' : '') + n; }
+    return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
+  }
+
+  /* ------------------------------------------------------------------
+     데이터셋 병합 — 날짜별 누적 + 같은 날짜는 교체
+     · incoming(=새로 올린 파일)에 들어 있는 날짜는 base에서 그 날짜 행을 모두 지운 뒤
+       incoming 행으로 다시 채운다(같은 날짜를 두 번 올려도 겹쳐 쌓이지 않는다).
+     · base가 없으면 incoming만으로 데이터셋을 만든다.
+     · rows: [dayIdx, hour, receiptIdx, styleIdx, option, qty, amount, paid, normal]
+       receiptIdx는 날짜별로 매기므로 '날짜#기존idx' 키로 새로 부여한다.
+     ------------------------------------------------------------------ */
+  MS.mergeDatasets = function (base, incoming, opts) {
+    opts = opts || {};
+    if (!incoming || !incoming.rows || !incoming.rows.length) throw new Error('새 판매 데이터에 행이 없습니다.');
+    var useBase = !!(base && base.rows && base.rows.length && base.days && base.days.length);
+    var bDays = useBase ? base.days : [];
+    var bRows = useBase ? base.rows : [];
+    var bStyles = useBase ? base.styles : [];
+
+    var inDates = {}, replaced = [], added = [];
+    (incoming.days || []).forEach(function (d) { if (d) inDates[d] = true; });
+    bDays.forEach(function (d) { if (inDates[d]) replaced.push(d); });
+    (incoming.days || []).forEach(function (d) { if (d && bDays.indexOf(d) < 0) added.push(d); });
+
+    /* 기존 행 중 이번에 올린 날짜(교체 대상)를 뺀 나머지 */
+    var kept = [];
+    for (var i = 0; i < bRows.length; i++) {
+      var bd = bDays[bRows[i][0]];
+      if (!bd || inDates[bd]) continue;
+      kept.push(bRows[i]);
+    }
+
+    /* 날짜 목록 — 교체 대상이 아닌 기존 날짜 + 새 파일 날짜 */
+    var allDays = [];
+    bDays.forEach(function (d) { if (d && !inDates[d] && allDays.indexOf(d) < 0) allDays.push(d); });
+    (incoming.days || []).forEach(function (d) { if (d && allDays.indexOf(d) < 0) allDays.push(d); });
+    allDays.sort();
+    var dayIdx = {};
+    allDays.forEach(function (d, k) { dayIdx[d] = k; });
+
+    /* 상품(스타일) 목록 — 코드|상품명 기준으로 합치고 인덱스를 다시 매긴다 */
+    var styles = [], sIdx = {};
+    function addStyles(list) {
+      var map = [];
+      list = list || [];
+      for (var k = 0; k < list.length; k++) {
+        var st = list[k] || [];
+        var key = String(st[0] == null ? '' : st[0]) + '|' + String(st[1] == null ? '' : st[1]);
+        if (sIdx[key] == null) { sIdx[key] = styles.length; styles.push([st[0], st[1], st[2], st[3]]); }
+        map.push(sIdx[key]);
+      }
+      return map;
+    }
+    var bMap = addStyles(bStyles);
+    var inMap = addStyles(incoming.styles || []);
+
+    /* 행 합치기 */
+    var recIdx = {}, recCount = 0, rows = [];
+    function addRows(srcDays, srcRows, styleMap) {
+      for (var r = 0; r < srcRows.length; r++) {
+        var row = srcRows[r];
+        var date = srcDays[row[0]];
+        var di = date == null ? null : dayIdx[date];
+        if (di == null) continue;
+        var si = styleMap[row[3]];
+        if (si == null) continue;
+        var rk = date + '#' + (row[2] == null ? '' : row[2]);
+        if (recIdx[rk] == null) recIdx[rk] = recCount++;
+        rows.push([di, row[1], recIdx[rk], si, row[4], row[5], row[6], row[7], row[8]]);
+      }
+    }
+    addRows(bDays, kept, bMap);
+    addRows(incoming.days || [], incoming.rows, inMap);
+    rows.sort(function (a, b) { return a[0] - b[0]; });
+
+    /* meta — 기존 요약 정보 + 누적 이력 */
+    var metaOut = (useBase && base.meta) ? JSON.parse(JSON.stringify(base.meta)) : {};
+    var info = (metaOut.merge && metaOut.merge.uploads) ? JSON.parse(JSON.stringify(metaOut.merge))
+      : { uploads: [], replaced: [], baseline: null };
+    if (!info.uploads) info.uploads = [];
+    if (!info.replaced) info.replaced = [];
+    /* 처음으로 업로드 데이터 위에 쌓을 때, 기준이 된 데이터(예: 11월 시드)를 기억해 둔다 */
+    if (useBase && !info.uploads.length && !info.baseline) {
+      info.baseline = {
+        source: metaOut.source || '',
+        from: (metaOut.period && metaOut.period.from) || bDays[0],
+        to: (metaOut.period && metaOut.period.to) || bDays[bDays.length - 1],
+        days: metaOut.days || bDays.length,
+        rows: metaOut.rows || bRows.length
+      };
+    }
+    var at = opts.at || nowStamp();
+    var inMeta = incoming.meta || {};
+    var inPeriod = inMeta.period || {};
+    info.uploads.push({
+      file: opts.file || inMeta.source || '업로드',
+      at: at,
+      from: inPeriod.from || allDays[0],
+      to: inPeriod.to || allDays[allDays.length - 1],
+      days: inMeta.days || (incoming.days || []).length,
+      rows: inMeta.rows || incoming.rows.length,
+      added: added.slice(),
+      replaced: replaced.slice()
+    });
+    if (info.uploads.length > 400) info.uploads = info.uploads.slice(-400);
+    info.replaced = replaced.slice();
+
+    var refundRows = 0;
+    for (var q = 0; q < rows.length; q++) {
+      if ((rows[q][5] || 0) < 0 || (rows[q][7] || 0) < 0) refundRows++;
+    }
+
+    metaOut.source = '판매 RAW 누적 · 업로드 ' + info.uploads.length + '회' +
+      (info.baseline ? ' · 기본 ' + info.baseline.days + '일 포함' : '');
+    metaOut.period = { from: allDays[0], to: allDays[allDays.length - 1] };
+    metaOut.days = allDays.length;
+    metaOut.rows = rows.length;
+    metaOut.receipts = recCount;
+    metaOut.styles = styles.length;
+    metaOut.refundRows = refundRows;
+    metaOut.generatedAt = at;
+    metaOut.isUserUpload = true;
+    metaOut.merge = info;
+
+    return {
+      ds: { meta: metaOut, days: allDays, styles: styles, rows: rows },
+      added: added,
+      replaced: replaced,
+      at: at,
+      usedBase: useBase
+    };
+  };
+
   /* CSV / TSV 파서 (따옴표 처리) */
   MS.parseDelimited = function (text) {
     text = String(text || '').replace(/^\uFEFF/, '');

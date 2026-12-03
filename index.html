@@ -8,7 +8,7 @@
 <meta name="description" content="무신사스탠다드 성수이로점 주간 조닝 추이·매출 분석 대시보드와 WWS/DWS 스케줄 자동화, 차주 레이아웃 도구" />
 <link rel="preconnect" href="https://cdn.jsdelivr.net" />
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" />
-<link rel="stylesheet" href="css/styles.css?v=20261203b" />
+<link rel="stylesheet" href="css/styles.css?v=20261203c" />
 </head>
 <body>
 <div class="app">
@@ -326,14 +326,14 @@
 
         <section class="card" id="dataCard">
           <header class="card-head">
-            <div><h3>판매 RAW 데이터</h3><p class="cap">새 POS 파일(CSV·TSV·XLSX)을 끌어다 놓으면 바로 다시 계산합니다</p></div>
+            <div><h3>판매 RAW 데이터</h3><p class="cap">새 POS 파일(CSV·TSV·XLSX)을 끌어다 놓으면 그 날짜만 교체해 누적합니다 — 매일 올리면 날짜별로 쌓입니다</p></div>
             <button class="btn ghost small" id="btnResetData">기본 데이터로 복원</button>
           </header>
           <div class="grid grid-2" style="gap:18px">
             <div class="drop" id="dropZone">
               <h4>파일을 여기에 놓기</h4>
               <p>또는 클릭해서 선택 — .csv / .tsv / .xlsx</p>
-              <div class="hint">POS ‘판매 RAW’ 헤더(판매일자·영수증번호·상품명·실결제금액 …)를 그대로 쓰면 열을 자동으로 찾습니다.</div>
+              <div class="hint">POS ‘판매 RAW’ 헤더(판매일자·영수증번호·상품명·실결제금액 …)를 그대로 쓰면 열을 자동으로 찾습니다. 같은 날짜 파일을 다시 올리면 그 날짜 기존 데이터를 지우고 새 파일로 교체합니다.</div>
               <input type="file" id="fileInput" accept=".csv,.tsv,.txt,.xlsx,.xls" hidden />
             </div>
             <div class="data-list" id="dataList"></div>
@@ -505,28 +505,28 @@
 <script src="vendor/chart.umd.min.js"></script>
 <script src="vendor/xlsx.full.min.js"></script>
 <!-- 실데이터 (내부 자료 · 공개 저장소 제외). 없으면 아래 데모 파일이 대신 쓰입니다. -->
-<script src="data/store-data.js?v=20261203b"></script>
-<script src="data/sales-seed.js?v=20261203b"></script>
-<script src="data/vm-data.js?v=20261203b"></script>
-<script src="data/zoning-seed.js?v=20261203b"></script>
-<script src="data/floorplan-data.js?v=20261203b"></script>
-<script src="data/demo/store-demo.js?v=20261203b"></script>
-<script src="data/demo/sales-demo.js?v=20261203b"></script>
-<script src="data/demo/vm-demo.js?v=20261203b"></script>
-<script src="data/demo/zoning-demo.js?v=20261203b"></script>
-<script src="data/demo/floorplan-demo.js?v=20261203b"></script>
-<script src="js/store-config.js?v=20261203b"></script>
-<script src="js/engine.js?v=20261203b"></script>
-<script src="js/recommend.js?v=20261203b"></script>
-<script src="js/schedule-logic.js?v=20261203b"></script>
-<script src="js/zoning.js?v=20261203b"></script>
-<script src="js/floorplan.js?v=20261203b"></script>
-<script src="js/vm.js?v=20261203b"></script>
-<script src="js/weekly.js?v=20261203b"></script>
-<script src="js/dashboard.js?v=20261203b"></script>
-<script src="js/schedule-ui.js?v=20261203b"></script>
-<script src="js/vm-ui.js?v=20261203b"></script>
-<script src="js/weekly-ui.js?v=20261203b"></script>
-<script src="js/app.js?v=20261203b"></script>
+<script src="data/store-data.js?v=20261203c"></script>
+<script src="data/sales-seed.js?v=20261203c"></script>
+<script src="data/vm-data.js?v=20261203c"></script>
+<script src="data/zoning-seed.js?v=20261203c"></script>
+<script src="data/floorplan-data.js?v=20261203c"></script>
+<script src="data/demo/store-demo.js?v=20261203c"></script>
+<script src="data/demo/sales-demo.js?v=20261203c"></script>
+<script src="data/demo/vm-demo.js?v=20261203c"></script>
+<script src="data/demo/zoning-demo.js?v=20261203c"></script>
+<script src="data/demo/floorplan-demo.js?v=20261203c"></script>
+<script src="js/store-config.js?v=20261203c"></script>
+<script src="js/engine.js?v=20261203c"></script>
+<script src="js/recommend.js?v=20261203c"></script>
+<script src="js/schedule-logic.js?v=20261203c"></script>
+<script src="js/zoning.js?v=20261203c"></script>
+<script src="js/floorplan.js?v=20261203c"></script>
+<script src="js/vm.js?v=20261203c"></script>
+<script src="js/weekly.js?v=20261203c"></script>
+<script src="js/dashboard.js?v=20261203c"></script>
+<script src="js/schedule-ui.js?v=20261203c"></script>
+<script src="js/vm-ui.js?v=20261203c"></script>
+<script src="js/weekly-ui.js?v=20261203c"></script>
+<script src="js/app.js?v=20261203c"></script>
 </body>
 </html>

@@ -8,6 +8,10 @@ const { JSDOM, VirtualConsole } = require('jsdom');
 const root = path.join(__dirname, '..');
 let html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 
+// 공개 페이지(데모 데이터)와 같은 상태로 맞춘다 — 업로드 파일이 기존 데이터를 대체하는 상태에서
+// IndexedDB 저장·복원만 검사하기 위함. (실데이터 위 누적 병합은 merge-test.js가 검사한다.)
+html = html.replace(/<script src="data\/(store-data|sales-seed|vm-data|zoning-seed|floorplan-data)\.js[^"]*"><\/script>/g, '');
+
 // Chart.js·xlsx는 스텁 (jsdom에는 canvas가 없고, 로딩 시간을 줄인다)
 html = html.replace(
   '<script src="vendor/chart.umd.min.js"></script>',
