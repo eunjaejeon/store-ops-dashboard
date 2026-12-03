@@ -90,7 +90,7 @@ table { border-collapse: collapse; width: 100%; }
 .topbar.scrolled { border-bottom-color: var(--line); backdrop-filter: blur(6px); }
 .topbar h1 { font-size: 22px; font-weight: 750; letter-spacing: -.03em; }
 .topbar .sub { color: var(--muted); font-size: 12.5px; margin-top: 4px; }
-.topbar-actions { display: flex; align-items: center; gap: 8px; }
+.topbar-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; max-width: 100%; }
 
 .btn {
   display: inline-flex; align-items: center; gap: 6px;
@@ -109,6 +109,10 @@ table { border-collapse: collapse; width: 100%; }
   display: inline-flex; align-items: center; gap: 6px;
   font-size: 11.5px; color: var(--ink-2); background: #fff;
   border: 1px solid var(--line); border-radius: 100px; padding: 5px 11px;
+  max-width: 100%; min-width: 0;
+}
+.badge > span {
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0;
 }
 .badge .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--green); }
 .badge.warn .dot { background: var(--amber); }
