@@ -391,6 +391,12 @@ check('데모: 원인 추정 문장', dd && dd.summary.length >= 2 && dd.summary
   check('첫 주차 상위 상품 표시', qa('#weekDrillUp .drill-item').length === 10,
     qa('#weekDrillUp .drill-item').length);
   check('첫 주차 안내 문구', /전주/.test(q('#weekDrillCause').textContent));
+  check('첫 주차 조닝은 매출 구성으로 표시', /조닝별 매출 구성/.test(q('#weekDrillZoneTitle').textContent) &&
+    /조닝 매출의/.test(q('#weekDrillZoneList').textContent) && !/전주 0원/.test(q('#weekDrillZoneList').textContent),
+    q('#weekDrillZoneTitle').textContent);
+  click(q('#weekDrillZoneList .zc-row'));
+  check('첫 주차 조닝 클릭 → 이 주 상위 상품', /매출 상위 상품/.test(q('#weekDrillUpTitle').textContent) &&
+    qa('#weekDrillUp .drill-item').length > 0, q('#weekDrillUpTitle').textContent);
 
   /* 공개(데모) 모드 — 실제 조닝맵이 먼저 로드되고 판매·재고는 데모인 상태.
      데모 판매는 데모 조닝맵으로 매칭돼야 차트·드릴다운이 빈 화면이 되지 않는다. */

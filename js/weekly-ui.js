@@ -267,26 +267,45 @@
     return d.zones.filter(function (x) { return (x.id || '_none') === key; })[0] || null;
   }
 
-  /* 조닝별 매출 성장 기여도 — 막대 + 기여도 %. 누르면 그 조닝 상품 TOP 10 */
+  /* 조닝별 매출 성장 기여도 — 막대 + 기여도 %. 누르면 그 조닝 상품 TOP 10.
+     전주가 없는 첫 주차는 성장 기여 대신 이 주 조닝 매출 구성으로 보여 준다. */
   function renderZoneContrib(d) {
     var box = $('weekDrillZoneList');
     if (!box) return;
-    var list = d.zones.slice().sort(function (a, b) { return b.delta - a.delta; });
+    var list = d.zones.slice().sort(function (a, b) {
+      return d.prev ? b.delta - a.delta : b.revNow - a.revNow;
+    });
     if (!list.length) { box.innerHTML = '<p class="empty">조닝에 매칭된 매출이 없습니다.</p>'; return; }
-    var maxAbs = list.reduce(function (m, z) { return Math.max(m, Math.abs(z.contrib)); }, 0.0001);
+    var noPrev = !d.prev;
+    var totalRev = list.reduce(function (sum, z) { return sum + z.revNow; }, 0);
+    var maxShare = list.reduce(function (m, z) { return Math.max(m, totalRev ? z.revNow / totalRev : 0); }, 0.0001);
+    var maxContrib = list.reduce(function (m, z) { return Math.max(m, Math.abs(z.contrib)); }, 0.0001);
     box.innerHTML = list.map(function (z) {
       var key = z.id || '_none';
       var on = state.selectedZone === key;
-      var dir = z.delta > 0 ? 'up' : z.delta < 0 ? 'down' : 'flat';
-      var width = Math.max(2, Math.min(100, Math.abs(z.contrib) / maxAbs * 100));
+      var share = totalRev ? z.revNow / totalRev : 0;
+      var dir = noPrev ? 'flat' : (z.delta > 0 ? 'up' : z.delta < 0 ? 'down' : 'flat');
+      var width = noPrev
+        ? Math.max(2, Math.min(100, share / maxShare * 100))
+        : Math.max(2, Math.min(100, Math.abs(z.contrib) / maxContrib * 100));
+      var head = (z.code ? '<span class="zone-pill">' + esc(z.code) + '</span> ' : '') + esc(z.name) +
+        '<span class="zc-g">' + esc(z.gender || '') + '</span>';
+      var val = noPrev
+        ? won(z.revNow)
+        : (z.delta > 0 ? '+' : z.delta < 0 ? '−' : '') + won(Math.abs(z.delta));
+      var meta = noPrev
+        ? '이 주 ' + won(z.revNow) + ' · 조닝 상품 ' + MS.num(z.items) + '종'
+        : '전주 ' + won(z.revPrev) + ' → 금주 ' + won(z.revNow) + ' · ' +
+          (z.rate == null ? (z.revNow ? '신규' : '—') : pct(z.rate));
+      var shareText = noPrev
+        ? '조닝 매출의 <b>' + MS.pct(share, 1) + '</b>'
+        : '전체 변동 대비 <b>' + pct(z.contrib) + '</b>';
       return '<button type="button" class="zc-row ' + dir + (on ? ' on' : '') + '" data-zone="' + key +
         '" aria-pressed="' + on + '">' +
-        '<span class="zc-name">' + (z.code ? '<span class="zone-pill">' + esc(z.code) + '</span> ' : '') + esc(z.name) +
-        '<span class="zc-g">' + esc(z.gender || '') + '</span></span>' +
-        '<span class="zc-val ' + dir + '">' + (z.delta > 0 ? '+' : z.delta < 0 ? '−' : '') + won(Math.abs(z.delta)) + '</span>' +
-        '<span class="zc-meta">전주 ' + won(z.revPrev) + ' → 금주 ' + won(z.revNow) + ' · ' +
-        (z.rate == null ? (z.revNow ? '신규' : '—') : pct(z.rate)) + '</span>' +
-        '<span class="zc-share">전체 변동 대비 <b>' + pct(z.contrib) + '</b></span>' +
+        '<span class="zc-name">' + head + '</span>' +
+        '<span class="zc-val ' + dir + '">' + val + '</span>' +
+        '<span class="zc-meta">' + meta + '</span>' +
+        '<span class="zc-share">' + shareText + '</span>' +
         '<span class="zc-bar"><i class="' + dir + '" style="width:' + width.toFixed(1) + '%"></i></span>' +
         '</button>';
     }).join('');
@@ -320,6 +339,9 @@
       '<ul class="drill-cause-list">' + d.summary.map(function (s) {
         return '<li class="' + s.kind + '">' + s.text + '</li>';
       }).join('') + '</ul>';
+    var zt = $('weekDrillZoneTitle'), zh = $('weekDrillZoneHint');
+    if (zt && zt.childNodes[0]) zt.childNodes[0].nodeValue = pv ? '조닝별 매출 성장 기여도 ' : '조닝별 매출 구성 ';
+    if (zh) zh.textContent = pv ? '조닝을 누르면 해당 조닝 급증·하락 상품 TOP 10' : '조닝을 누르면 해당 조닝 상위 상품';
     renderZoneContrib(d);
 
     var upCol = $('weekDrillUpCol'), downCol = $('weekDrillDownCol');
