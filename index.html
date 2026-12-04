@@ -8,7 +8,7 @@
 <meta name="description" content="무신사스탠다드 성수이로점 주간 조닝 추이·매출 분석 대시보드와 WWS/DWS 스케줄 자동화, 차주 레이아웃 도구" />
 <link rel="preconnect" href="https://cdn.jsdelivr.net" />
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" />
-<link rel="stylesheet" href="css/styles.css?v=20261205k" />
+<link rel="stylesheet" href="css/styles.css?v=20261205l" />
 </head>
 <body>
 <div class="app">
@@ -512,8 +512,12 @@
             <b style="color:var(--ink)">DWS 서식</b>은 선택한 날짜의 출근·퇴근·휴게·실근무 표를 그대로 뽑아 DWS에 붙여넣을 수 있습니다.
             <b style="color:var(--ink)">WWS 불러오기</b>는 시트의 이름·직급·고정휴무·요일별 출근시간·매출목표를 한 번에 읽고,
             <b style="color:var(--ink)">인시매상고</b>는 일 목표 매출 ÷ VM·FV·SPT 제외 실근무 인시로 계산합니다(평일 17~19만·주말 25~28만 기준).
-            <b style="color:var(--ink)">자동 생성</b>은 매일 오픈·마감에 관리자(SM·MMC·FM) 1명씩을 먼저 넣고,
-            <b style="color:var(--ink)">오전 4시간</b>(09:00–13:30 · 휴게 30분)은 SPT·평일 근무 직원에게 우선 배정합니다.
+            <b style="color:var(--ink)">자동 생성</b>은 <b style="color:var(--ink)">직원별 주 목표 시간을 가장 먼저</b> 채웁니다 —
+            풀타이머는 8시간 × 5일(40h), PT30은 8·8·8·6(30h), PT20은 8·8·4 또는 8·6·6(20h),
+            <b style="color:var(--ink)">오전 4시간</b>(09:00–13:30 · 휴게 30분)은 SPT·평일 근무 직원이 5일(20h) 근무합니다.
+            일별 필요 인원은 목표 시간을 채우고 남는 인원으로 맞추며, 조금 넘치는 것은 허용합니다.
+            매일 오픈·마감에 관리자(SM·MMC·FM) 1명씩, 수요일 오픈에는 FM 1명을 꼭 넣고,
+            메모의 <b style="color:var(--ink)">'주말 마감 불가'·'목 16시 이후'</b> 같은 조건도 함께 지킵니다.
             희망휴무는 <b style="color:var(--ink)">수기 입력</b>(예: 김하늘: 12/14, 12/19)과 <b style="color:var(--ink)">일괄 삭제</b>로 한 번에 관리할 수 있습니다.
           </p>
         </section>
@@ -615,28 +619,28 @@
 <script src="vendor/chart.umd.min.js"></script>
 <script src="vendor/xlsx.full.min.js"></script>
 <!-- 실데이터 (내부 자료 · 공개 저장소 제외). 없으면 아래 데모 파일이 대신 쓰입니다. -->
-<script src="data/store-data.js?v=20261205k"></script>
-<script src="data/sales-seed.js?v=20261205k"></script>
-<script src="data/vm-data.js?v=20261205k"></script>
-<script src="data/zoning-seed.js?v=20261205k"></script>
-<script src="data/floorplan-data.js?v=20261205k"></script>
-<script src="data/demo/store-demo.js?v=20261205k"></script>
-<script src="data/demo/sales-demo.js?v=20261205k"></script>
-<script src="data/demo/vm-demo.js?v=20261205k"></script>
-<script src="data/demo/zoning-demo.js?v=20261205k"></script>
-<script src="data/demo/floorplan-demo.js?v=20261205k"></script>
-<script src="js/store-config.js?v=20261205k"></script>
-<script src="js/engine.js?v=20261205k"></script>
-<script src="js/recommend.js?v=20261205k"></script>
-<script src="js/schedule-logic.js?v=20261205k"></script>
-<script src="js/zoning.js?v=20261205k"></script>
-<script src="js/floorplan.js?v=20261205k"></script>
-<script src="js/vm.js?v=20261205k"></script>
-<script src="js/weekly.js?v=20261205k"></script>
-<script src="js/dashboard.js?v=20261205k"></script>
-<script src="js/schedule-ui.js?v=20261205k"></script>
-<script src="js/vm-ui.js?v=20261205k"></script>
-<script src="js/weekly-ui.js?v=20261205k"></script>
-<script src="js/app.js?v=20261205k"></script>
+<script src="data/store-data.js?v=20261205l"></script>
+<script src="data/sales-seed.js?v=20261205l"></script>
+<script src="data/vm-data.js?v=20261205l"></script>
+<script src="data/zoning-seed.js?v=20261205l"></script>
+<script src="data/floorplan-data.js?v=20261205l"></script>
+<script src="data/demo/store-demo.js?v=20261205l"></script>
+<script src="data/demo/sales-demo.js?v=20261205l"></script>
+<script src="data/demo/vm-demo.js?v=20261205l"></script>
+<script src="data/demo/zoning-demo.js?v=20261205l"></script>
+<script src="data/demo/floorplan-demo.js?v=20261205l"></script>
+<script src="js/store-config.js?v=20261205l"></script>
+<script src="js/engine.js?v=20261205l"></script>
+<script src="js/recommend.js?v=20261205l"></script>
+<script src="js/schedule-logic.js?v=20261205l"></script>
+<script src="js/zoning.js?v=20261205l"></script>
+<script src="js/floorplan.js?v=20261205l"></script>
+<script src="js/vm.js?v=20261205l"></script>
+<script src="js/weekly.js?v=20261205l"></script>
+<script src="js/dashboard.js?v=20261205l"></script>
+<script src="js/schedule-ui.js?v=20261205l"></script>
+<script src="js/vm-ui.js?v=20261205l"></script>
+<script src="js/weekly-ui.js?v=20261205l"></script>
+<script src="js/app.js?v=20261205l"></script>
 </body>
 </html>

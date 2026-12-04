@@ -45,6 +45,12 @@
             if (st.hired == null) st.hired = '';
             if (st.targetHours == null) st.targetHours = 40;
             if (st.maxHours == null) st.maxHours = 48;
+            // 메모에 적어 둔 시간대·마감 조건을 저장분에도 반영
+            if (!st.minStartByDay || !st.noCloseByDay) {
+              var mc = S.parseConditionText(st.memo || '');
+              if (!st.minStartByDay) st.minStartByDay = mc.minStartByDay || {};
+              if (!st.noCloseByDay) st.noCloseByDay = mc.noCloseByDay || {};
+            }
           });
           if (!s.targets) s.targets = Object.assign({}, MS.DEC_TARGETS || {});
           // 새로 추가된 기본 시프트 템플릿(예: 오전 4시간)을 기존 저장분에도 반영
@@ -206,7 +212,7 @@
     });
   }
 
-  var TYPE_LABEL = { mao: '마오', fixed: '고정휴무', req: '희망휴무', coverage: '인원', hours: '시간', unavailable: '불가', consecutive: '연속', manager: '관리자' };
+  var TYPE_LABEL = { mao: '마오', fixed: '고정휴무', req: '희망휴무', coverage: '인원', hours: '시간', short: '목표', unavailable: '불가', consecutive: '연속', manager: '관리자', fm: 'FM' };
 
   function renderAlerts(res) {
     var box = $('schedAlert');
@@ -382,6 +388,23 @@
 
   S.templates = function () { return (state && state.templates) || MS.TEMPLATES || []; };
 
+  /* 메모에서 읽은 조건을 표에 함께 보여 준다 */
+  function memoCondHtml(s) {
+    var dayHead = { 0: '일', 1: '월', 2: '화', 3: '수', 4: '목', 5: '금', 6: '토' };
+    var out = [];
+    var ms = s.minStartByDay || {};
+    Object.keys(ms).forEach(function (k) {
+      out.push(dayHead[k] + ' ' + S.mmss(ms[k]) + '~');
+    });
+    var nc = s.noCloseByDay || {};
+    if (nc[6] && nc[0]) out.push('주말 마감 불가');
+    else {
+      Object.keys(nc).forEach(function (k) { out.push(dayHead[k] + ' 마감 불가'); });
+    }
+    if (!out.length) return '';
+    return '<div class="cap" style="margin-top:2px;color:var(--muted)">메모 조건: ' + esc(out.join(' · ')) + '</div>';
+  }
+
   function renderStaff() {
     var t = $('staffTable');
     var dayHead = ['월', '화', '수', '목', '금', '토', '일'];
@@ -412,7 +435,7 @@
       html += '<td><input type="number" data-f="target" value="' + (s.targetHours || 0) + '" min="0" max="60" step="1"></td>';
       html += '<td><input type="number" data-f="max" value="' + (s.maxHours || 0) + '" min="0" max="80" step="1"></td>';
       html += '<td><input type="checkbox" data-f="mao" ' + (s.maoAllowed ? 'checked' : '') + '></td>';
-      html += '<td><input type="text" data-f="memo" value="' + esc(s.memo || '') + '"></td>';
+      html += '<td><input type="text" data-f="memo" value="' + esc(s.memo || '') + '">' + memoCondHtml(s) + '</td>';
       html += '<td><button class="btn ghost small" data-f="del" title="직원 삭제" style="padding:2px 7px">×</button></td>';
       html += '</tr>';
     });
@@ -475,6 +498,10 @@
             s.maoAllowed = inp.checked;
           } else if (f === 'memo') {
             s.memo = inp.value;
+            // 메모에 적은 '주말 마감 불가', '목 16시 이후' 같은 조건을 바로 다시 읽는다
+            var mc2 = S.parseConditionText(s.memo || '');
+            s.minStartByDay = mc2.minStartByDay || {};
+            s.noCloseByDay = mc2.noCloseByDay || {};
           } else if (f === 'reqOff') {
             s.reqOff = S.parseReqOffText(inp.value, state.weekStart);
             inp.value = reqOffText(s);

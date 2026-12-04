@@ -5,7 +5,7 @@ window.STORE_DATA = window.STORE_DATA || {
   staffRows: [
     ['김하늘','SM','DEMO001','2025-03-02',[3,6],null,'데모 매장',false],
     ['이도윤','FM','DEMO002','2025-04-14',[4,0],null,'데모 매장',false],
-    ['박서준','MMC','DEMO003','2026-01-05',[2,6],null,'데모 매장',false],
+    ['박서준','MMC','DEMO003','2026-01-05',[2,5],null,'데모 매장',false],
     ['최지우','FT','DEMO004','2025-08-01',[],null,'',false],
     ['정민재','FT','DEMO005','2025-09-10',[],null,'',false],
     ['강예린','FT','DEMO006','2026-02-20',[],null,'',false],
@@ -29,18 +29,19 @@ window.STORE_DATA = window.STORE_DATA || {
     '2026-12-01': 35000000, '2026-12-02': 38000000, '2026-12-03': 30000000,
     '2026-12-04': 36000000, '2026-12-05': 47000000, '2026-12-06': 40000000
   },
+  /* 지난주 실제 근무 — 주 목표 시간(풀타이머 40 · PT30 30 · PT20 20)의 기준이 된다 */
   defaultWeek: {
-    '김하늘': ['close','close','off','open','open','off','open'],
-    '이도윤': ['open','open','close','off','close','close','off'],
-    '박서준': ['close','off','open','close','close','off','close'],
-    '최지우': ['close','off','open','off','open','close','off'],
-    '정민재': ['open','close','off','open','off','open','off'],
-    '강예린': ['close','off','close','close','close','off','off'],
-    '윤서영': ['off','close','off','off','close','off','open'],
-    '임태호': ['off','open','close','off','off','close','off'],
-    '한유진': ['off','close','off','close','off','close','off'],
-    '오건우': ['off','off','off','close','off','off','off'],
-    '서지안': ['off','off','off','off','close','off','close'],
-    '문채원': ['off','off','close','off','off','off','close'],
+    '김하늘': ['open','close','off','open','close','off','open'],
+    '이도윤': ['open','open','close','off','close','open','off'],
+    '박서준': ['close','off','open','close','off','open','close'],
+    '최지우': ['close','open','off','open','close','off','open'],
+    '정민재': ['open','close','open','off','open','off','close'],
+    '강예린': ['close','off','close','open','off','open','close'],
+    '윤서영': ['off','close','off','open','close6','off','close'],
+    '임태호': ['off','open','close','off','off','close6','close'],
+    '한유진': ['off','close','off','close','open','off','close6'],
+    '오건우': ['off','off','off','off','close','open','close4'],
+    '서지안': ['close','off','off','off','off','open','close4'],
+    '문채원': ['off','open','off','off','off','close4','close'],
   }
 };
