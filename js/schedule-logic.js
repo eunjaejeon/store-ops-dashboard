@@ -911,7 +911,7 @@
   S.uniqDays = uniqDays;
 
   // 요일 글자가 들어 있어도 요일이 아닌 낱말
-  var DAY_NOISE_RE = /수업|일정|일반|일시|휴일|평일|매일|익일|전일|당일|월급|수당|목적|금액|수입|일부|일대|월세/g;
+  var DAY_NOISE_RE = /요일|수업|일정|일반|일시|휴일|평일|매일|익일|전일|당일|월급|수당|목적|금액|수입|일부|일대|월세/g;
 
   function dayCharsOf(text) {
     var seen = {}, out = [];
