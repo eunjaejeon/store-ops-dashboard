@@ -8,7 +8,7 @@
 <meta name="description" content="무신사스탠다드 성수이로점 주간 조닝 추이·매출 분석 대시보드와 WWS/DWS 스케줄 자동화, 차주 레이아웃 도구" />
 <link rel="preconnect" href="https://cdn.jsdelivr.net" />
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" />
-<link rel="stylesheet" href="css/styles.css?v=20261203d" />
+<link rel="stylesheet" href="css/styles.css?v=20261205a" />
 </head>
 <body>
 <div class="app">
@@ -199,8 +199,19 @@
             </div>
             <div>
               <h4 class="cap" style="font-weight:700;color:var(--ink);margin-bottom:4px">카테고리 조합 TOP</h4>
+              <p class="cap" id="pairCatHint" style="margin-bottom:2px">항목을 클릭하면 상세 상품군 조합 TOP 30을 볼 수 있습니다.</p>
               <div id="pairCategories"></div>
             </div>
+          </div>
+          <div id="catPairDetail" class="cat-detail" hidden>
+            <div class="cd-head">
+              <div>
+                <h5 id="catDetailTitle">상세 상품군</h5>
+                <p class="cap" id="catDetailMeta"></p>
+              </div>
+              <button type="button" class="btn ghost small" id="catDetailClose" aria-label="상세 상품군 패널 닫기">닫기</button>
+            </div>
+            <div class="cd-body" id="catDetailBody"></div>
           </div>
         </section>
 
@@ -505,28 +516,28 @@
 <script src="vendor/chart.umd.min.js"></script>
 <script src="vendor/xlsx.full.min.js"></script>
 <!-- 실데이터 (내부 자료 · 공개 저장소 제외). 없으면 아래 데모 파일이 대신 쓰입니다. -->
-<script src="data/store-data.js?v=20261203c"></script>
-<script src="data/sales-seed.js?v=20261203c"></script>
-<script src="data/vm-data.js?v=20261203c"></script>
-<script src="data/zoning-seed.js?v=20261203c"></script>
-<script src="data/floorplan-data.js?v=20261203c"></script>
-<script src="data/demo/store-demo.js?v=20261203c"></script>
-<script src="data/demo/sales-demo.js?v=20261203c"></script>
-<script src="data/demo/vm-demo.js?v=20261203c"></script>
-<script src="data/demo/zoning-demo.js?v=20261203c"></script>
-<script src="data/demo/floorplan-demo.js?v=20261203c"></script>
-<script src="js/store-config.js?v=20261203c"></script>
-<script src="js/engine.js?v=20261203c"></script>
-<script src="js/recommend.js?v=20261203c"></script>
-<script src="js/schedule-logic.js?v=20261203c"></script>
-<script src="js/zoning.js?v=20261203c"></script>
-<script src="js/floorplan.js?v=20261203c"></script>
-<script src="js/vm.js?v=20261203c"></script>
-<script src="js/weekly.js?v=20261203c"></script>
-<script src="js/dashboard.js?v=20261203c"></script>
-<script src="js/schedule-ui.js?v=20261203c"></script>
-<script src="js/vm-ui.js?v=20261203c"></script>
-<script src="js/weekly-ui.js?v=20261203c"></script>
-<script src="js/app.js?v=20261203c"></script>
+<script src="data/store-data.js?v=20261205a"></script>
+<script src="data/sales-seed.js?v=20261205a"></script>
+<script src="data/vm-data.js?v=20261205a"></script>
+<script src="data/zoning-seed.js?v=20261205a"></script>
+<script src="data/floorplan-data.js?v=20261205a"></script>
+<script src="data/demo/store-demo.js?v=20261205a"></script>
+<script src="data/demo/sales-demo.js?v=20261205a"></script>
+<script src="data/demo/vm-demo.js?v=20261205a"></script>
+<script src="data/demo/zoning-demo.js?v=20261205a"></script>
+<script src="data/demo/floorplan-demo.js?v=20261205a"></script>
+<script src="js/store-config.js?v=20261205a"></script>
+<script src="js/engine.js?v=20261205a"></script>
+<script src="js/recommend.js?v=20261205a"></script>
+<script src="js/schedule-logic.js?v=20261205a"></script>
+<script src="js/zoning.js?v=20261205a"></script>
+<script src="js/floorplan.js?v=20261205a"></script>
+<script src="js/vm.js?v=20261205a"></script>
+<script src="js/weekly.js?v=20261205a"></script>
+<script src="js/dashboard.js?v=20261205a"></script>
+<script src="js/schedule-ui.js?v=20261205a"></script>
+<script src="js/vm-ui.js?v=20261205a"></script>
+<script src="js/weekly-ui.js?v=20261205a"></script>
+<script src="js/app.js?v=20261205a"></script>
 </body>
 </html>

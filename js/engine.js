@@ -590,6 +590,8 @@
 
     // 2) 영수증 단위 동반구매
     var pairN = {}, catPairN = {}, styleN = {}, catN = {};
+    var catPairDetailN = {};   // '카테고리A|카테고리B' → '상품A\u0001상품B' → 동반 영수증 수
+    var nameGender = {};       // 상품명 → 성별 (존 표시용)
     var lineDist = { '1개': 0, '2개': 0, '3개': 0, '4개+': 0 };
     var paidDist = [];
 
@@ -601,7 +603,15 @@
 
       var stylesIn = Object.keys(b.styles).map(Number);
       var catsIn = Object.keys(b.cats);
-      stylesIn.forEach(function (si) { styleN[si] = (styleN[si] || 0) + 1; });
+      var namesByCat = {};     // 카테고리 → 영수증 안 상품명(중복 제거)
+      stylesIn.forEach(function (si) {
+        styleN[si] = (styleN[si] || 0) + 1;
+        var nm = styles[si][1];
+        var c0 = styleCat[si];
+        var arr = namesByCat[c0] || (namesByCat[c0] = []);
+        if (arr.indexOf(nm) < 0) arr.push(nm);
+        if (nameGender[nm] == null) nameGender[nm] = styleGen[si] || '';
+      });
       catsIn.forEach(function (c) { catN[c] = (catN[c] || 0) + 1; });
       for (var i = 0; i < stylesIn.length; i++) {
         for (var j = i + 1; j < stylesIn.length; j++) {
@@ -616,6 +626,21 @@
           var cb = catsIn[p] < catsIn[q] ? catsIn[q] : catsIn[p];
           var kk = ca + '|' + cb;
           catPairN[kk] = (catPairN[kk] || 0) + 1;
+
+          /* 같은 카테고리 조합 안의 상세 상품명 쌍 — 영수증당 한 번만 센다 */
+          var la = namesByCat[ca] || [], lb = namesByCat[cb] || [];
+          if (la.length && lb.length) {
+            var bucketD = catPairDetailN[kk] || (catPairDetailN[kk] = {});
+            var seenPair = {};
+            for (var x = 0; x < la.length; x++) {
+              for (var y = 0; y < lb.length; y++) {
+                var pk = la[x] + '\u0001' + lb[y];
+                if (seenPair[pk]) continue;
+                seenPair[pk] = 1;
+                bucketD[pk] = (bucketD[pk] || 0) + 1;
+              }
+            }
+          }
         }
       }
     });
@@ -646,6 +671,80 @@
       return { a: ab[0], b: ab[1], count: nAB, lift: liftOf(nAB, catN[ab[0]], catN[ab[1]], receiptsN) };
     }).sort(function (x, y) { return (y.count * Math.min(y.lift, 3)) - (x.count * Math.min(x.lift, 3)); });
 
+    /* 카테고리 조합별 상세 상품군(상품명) 조합 TOP 30
+       — 카테고리 조합이 같은 영수증 안에서 나온 상품명 쌍을 동반 건수 순으로 집계.
+         비중(share)은 그 카테고리 조합이 나온 영수증 수 대비 비율.
+       — 존 정보는 조닝맵 상품명 색인으로 붙인다(정확히 한 존일 때만). */
+    var zoneIndex = (function () {
+      var zon = global.SEONGSUIRO_ZONING;
+      if (!zon || !zon.zones) return null;
+      var idx = {};
+      function nm(s) {
+        if (MS.Zoning && MS.Zoning.norm) return MS.Zoning.norm(s);
+        return String(s == null ? '' : s).replace(/\s+/g, '').toLowerCase();
+      }
+      function splitName(s) {
+        if (MS.Zoning && MS.Zoning.split) return MS.Zoning.split(s).name;
+        return String(s == null ? '' : s).replace(/^\s*\[[^\]]*\]\s*/, '').replace(/\s*\[[^\[\]]{1,24}\]\s*$/, '');
+      }
+      zon.zones.forEach(function (z) {
+        var label = (MS.Zoning && MS.Zoning.label) ? MS.Zoning.label(z) : (z.label || z.name || '');
+        var g = z.gender || '공용';
+        (z.products || []).forEach(function (p) {
+          var k = nm(splitName(p));
+          if (!k) return;
+          var arr = idx[k] || (idx[k] = []);
+          for (var i = 0; i < arr.length; i++) if (arr[i].label === label) return;
+          arr.push({ label: label, gender: g });
+        });
+      });
+      return { byName: idx };
+    })();
+    function zoneOfName(name, gender) {
+      if (!zoneIndex) return '';
+      var k;
+      if (MS.Zoning && MS.Zoning.norm) k = MS.Zoning.norm(MS.Zoning.split(name).name);
+      else k = String(name == null ? '' : name).replace(/\s+/g, '').toLowerCase();
+      var list = zoneIndex.byName[k];
+      if (!list || !list.length) return '';
+      var ok = list.filter(function (e) {
+        var g = e.gender || '공용';
+        if (g === '공용' || g === '남녀공용') return true;
+        if (g === '남성') return gender !== '우먼';
+        if (g === '우먼') return gender === '우먼';
+        return true;
+      });
+      if (!ok.length) ok = list;
+      return ok.length === 1 ? ok[0].label : '';
+    }
+
+    var catPairDetails = {};
+    var catPairDetailCount = {};
+    Object.keys(catPairDetailN).forEach(function (k) {
+      var cats = k.split('|');
+      var total = catPairN[k] || 0;
+      var list = Object.keys(catPairDetailN[k]).map(function (pk) {
+        var pr = pk.split('\u0001');
+        var n = catPairDetailN[k][pk];
+        return {
+          a: pr[0], b: pr[1],
+          aCat: cats[0], bCat: cats[1],
+          count: n,
+          share: total ? n / total : 0
+        };
+      }).sort(function (x, y) {
+        if (y.count !== x.count) return y.count - x.count;
+        var c = String(x.a).localeCompare(String(y.a));
+        return c || String(x.b).localeCompare(String(y.b));
+      });
+      catPairDetailCount[k] = list.length;
+      /* 존 표시는 실제로 보여 주는 상위 30개에만 붙인다(전체 계산은 느리다) */
+      catPairDetails[k] = list.slice(0, 30).map(function (it) {
+        it.aZone = zoneOfName(it.a, nameGender[it.a]);
+        it.bZone = zoneOfName(it.b, nameGender[it.b]);
+        return it;
+      });
+    });
     var multi = receiptKeys.length - (lineDist['1개'] || 0);
     var basket = {
       avgLines: 0,
@@ -655,7 +754,9 @@
       }),
       multiShare: receiptsN ? multi / receiptsN : 0,
       topPairs: topPairs,
-      catPairs: topCatPairs
+      catPairs: topCatPairs,
+      catPairDetails: catPairDetails,
+      catPairDetailCount: catPairDetailCount
     };
     basket.avgLines = receiptKeys.length
       ? receiptKeys.reduce(function (s, k) { return s + byReceipt[k].lines.length; }, 0) / receiptKeys.length

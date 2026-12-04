@@ -129,8 +129,24 @@
     return '<span class="tag ' + cls + '">' + esc(t) + '</span>';
   }
 
+  /* 공개 페이지처럼 VM 데이터가 데모일 때는 실제 성수이로점 조닝맵의 존을 쓴다.
+     (조닝맵은 공개 데이터 · VM·B200·재고는 데모) */
+  function resolveData(d) {
+    d = d || { zones: [], items: [], heroHub: [] };
+    var zm = global.SEONGSUIRO_ZONING;
+    var zs = zm && zm.zones;
+    if (!zs || !zs.length) return d;
+    var meta = d.meta || {};
+    var demo = !d.meta || /데모/.test(String(meta.zoningSource || '')) || /데모/.test(String(meta.tierSource || ''));
+    if (!demo) return d;
+    var m2 = {};
+    Object.keys(meta).forEach(function (k) { m2[k] = meta[k]; });
+    m2.zoningSource = (zm.meta && zm.meta.source) || m2.zoningSource || '';
+    return { meta: m2, zones: zs, items: d.items || [], heroHub: d.heroHub || [] };
+  }
+
   U.render = function () {
-    if (!data) data = global.SEONGSUIRO_VM || { zones: [], items: [], heroHub: [] };
+    if (!data) data = resolveData(global.SEONGSUIRO_VM);
     if (!state) state = load();
     if (!last) regenerate(true);
 
@@ -906,7 +922,7 @@
 
   /* ---------------- 초기화 ---------------- */
   U.init = function () {
-    data = global.SEONGSUIRO_VM || { zones: [], items: [], heroHub: [] };
+    data = resolveData(global.SEONGSUIRO_VM);
     state = load();
 
     $('vmGenerate').addEventListener('click', function () { regenerate(false); U.render(); });

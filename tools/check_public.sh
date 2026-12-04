@@ -5,7 +5,8 @@ set -e
 cd "$(dirname "$0")/.."
 
 # 1) 실데이터 파일이 추적되고 있지 않은지
-BAD="data/store-data.js data/sales-seed.js data/vm-data.js data/zoning-seed.js data/floorplan-data.js"
+#    (조닝맵·도면은 사용자 요청으로 공개 배포하므로 검사 대상에서 뺐다)
+BAD="data/store-data.js data/sales-seed.js data/vm-data.js"
 FOUND=0
 
 for f in $BAD; do
@@ -16,6 +17,21 @@ for f in $BAD; do
     else
       echo "· 로컬에만 있음(무시됨): $f"
     fi
+  fi
+done
+
+# 1-b) 공개 배포 대상인 조닝맵·도면 데이터가 빠지지 않았는지
+for f in data/zoning-seed.js data/floorplan-data.js; do
+  if [ -f "$f" ]; then
+    if ! git ls-files --error-unmatch "$f" >/dev/null 2>&1; then
+      echo "❌ 공개 대상인데 추적되지 않음: $f  → git add $f"
+      FOUND=1
+    else
+      echo "· 공개 포함: $f ($(wc -c < "$f" | tr -d ' ') bytes)"
+    fi
+  else
+    echo "❌ 공개 대상 파일이 없음: $f"
+    FOUND=1
   fi
 done
 
@@ -40,7 +56,7 @@ if [ -n "$FILES" ]; then
 fi
 
 if [ "$FOUND" -eq 0 ]; then
-  echo "✅ 공개해도 좋은 상태입니다 (데모 데이터로 동작)."
+  echo "✅ 공개해도 좋은 상태입니다 (조닝맵·도면 포함 · 판매 RAW·직원·재고는 제외)."
 else
   echo ""
   echo "정리 후 다시 실행하세요. 데모 모드 확인: node tools/demo-test.js"

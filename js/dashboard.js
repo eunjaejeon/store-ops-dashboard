@@ -9,6 +9,8 @@
   var PALETTE = ['#111111', '#3f3f3c', '#6d6d68', '#95958f', '#bcbcb5', '#d8d8d1', '#1f4fd8', '#d2292b', '#a9690a', '#1d6b46'];
   var state = { ds: null, a: null, recs: [], charts: {}, dailyMode: 'revenue', topMode: 'qty',
     origin: 'seed', fileName: null, loadToken: 0 };
+  /* 선택한 카테고리 조합 키('아우터|팬츠') — 상세 상품군 패널 */
+  var selectedCat = null;
   /* 판매 RAW 브라우저 저장 상태 — none | saving | saved | failed */
   var persist = { status: 'none', savedAt: null };
 
@@ -334,13 +336,89 @@
     });
 
     var box2 = $('pairCategories');
+    if (!box2) return;
     box2.innerHTML = '';
-    (a.basket.catPairs || []).slice(0, 7).forEach(function (p) {
+    var catPairs = (a.basket.catPairs || []);
+    /* 데이터가 바뀌었을 때 예전 선택이 남아 있으면 접는다 */
+    if (selectedCat && !catPairs.some(function (p) { return catPairKey(p) === selectedCat; })) selectedCat = null;
+    catPairs.slice(0, 7).forEach(function (p) {
+      var key = catPairKey(p);
+      var on = key === selectedCat;
       var rate = p.count / (a.basket.receipts || 1);
-      box2.appendChild(el('div', 'pair',
+      var node = el('button', 'pair pair-btn' + (on ? ' on' : ''),
         '<div class="names">' + esc(p.a) + '<span>+</span>' + esc(p.b) + '</div>' +
-        '<div class="meta"><b>' + p.count + '건</b>영수증의 ' + MS.pct(rate, 1) + '</div>'));
+        '<div class="meta"><b>' + p.count + '건</b>영수증의 ' + MS.pct(rate, 1) +
+        '<i class="chev" aria-hidden="true">' + (on ? '▲' : '▼') + '</i></div>');
+      node.type = 'button';
+      node.dataset.key = key;
+      node.setAttribute('aria-expanded', on ? 'true' : 'false');
+      node.setAttribute('aria-controls', 'catPairDetail');
+      node.title = on ? '상세 상품군 접기' : '상세 상품군 조합 TOP 30 보기';
+      box2.appendChild(node);
     });
+    if (!catPairs.length) box2.innerHTML = '<p class="empty">동반구매 조합이 충분하지 않습니다.</p>';
+
+    renderCatDetail();
+  }
+
+  /* ---------------- 카테고리 조합 → 상세 상품군 TOP 30 ---------------- */
+  function catPairKey(p) { return p.a + '|' + p.b; }
+
+  function pairLine(name, cat, zone) {
+    var sub = [cat, zone].filter(Boolean).join(' · ');
+    return '<td class="nm">' + esc(name) +
+      (sub ? '<span class="sub">' + esc(sub) + '</span>' : '') + '</td>';
+  }
+
+  function renderCatDetail() {
+    var panel = $('catPairDetail');
+    if (!panel) return;
+    var a = state.a;
+    if (!selectedCat || !a) {
+      panel.hidden = true;
+      panel.setAttribute('aria-hidden', 'true');
+      return;
+    }
+    var pair = (a.basket.catPairs || []).filter(function (p) { return catPairKey(p) === selectedCat; })[0];
+    var rows = ((a.basket.catPairDetails || {})[selectedCat] || []);
+    if (!pair) {
+      selectedCat = null;
+      panel.hidden = true;
+      panel.setAttribute('aria-hidden', 'true');
+      return;
+    }
+    var total = ((a.basket.catPairDetailCount || {})[selectedCat] || rows.length);
+    var rate = pair.count / (a.basket.receipts || 1);
+    $('catDetailTitle').textContent = pair.a + ' + ' + pair.b + ' — 상세 상품군 조합 TOP 30';
+    $('catDetailMeta').textContent = '동반 ' + MS.num(pair.count) + '건 · 영수증의 ' + MS.pct(rate, 1) +
+      ' · 상품 조합 ' + MS.num(total) + '개' +
+      (total > rows.length ? ' (동반 건수 상위 ' + rows.length + '개 표시)' : '');
+
+    var body = $('catDetailBody');
+    if (!rows.length) {
+      body.innerHTML = '<p class="empty">이 카테고리 조합의 상세 상품 쌍이 없습니다.</p>';
+    } else {
+      var html = '<div style="overflow:auto"><table class="data pair-detail"><thead><tr>' +
+        '<th class="num" style="width:38px">#</th>' +
+        '<th>' + esc(pair.a) + '</th>' +
+        '<th>' + esc(pair.b) + '</th>' +
+        '<th class="num" style="width:64px">동반</th>' +
+        '<th class="num" style="width:70px">비중</th>' +
+        '</tr></thead><tbody>';
+      rows.forEach(function (r, i) {
+        html += '<tr>' +
+          '<td class="num">' + (i + 1) + '</td>' +
+          pairLine(r.a, r.aCat, r.aZone) +
+          pairLine(r.b, r.bCat, r.bZone) +
+          '<td class="num"><b>' + MS.num(r.count) + '건</b></td>' +
+          '<td class="num">' + MS.pct(r.share, 1) + '</td>' +
+          '</tr>';
+      });
+      html += '</tbody></table></div>';
+      body.innerHTML = html;
+    }
+    panel.hidden = false;
+    panel.setAttribute('aria-hidden', 'false');
   }
 
   /* ---------------- 추천 ---------------- */
@@ -780,6 +858,34 @@
       state.topMode = b.dataset.mode;
       renderTop();
     });
+
+    // 카테고리 조합 클릭 → 상세 상품군 TOP 30 패널 (다시 클릭하거나 닫기로 접기)
+    var catBox = $('pairCategories');
+    if (catBox) {
+      catBox.addEventListener('click', function (e) {
+        var btn = e.target.closest ? e.target.closest('button.pair-btn') : null;
+        if (!btn) return;
+        var key = btn.dataset.key;
+        selectedCat = (selectedCat === key) ? null : key;
+        renderPairs();
+        if (selectedCat) {
+          var panel = $('catPairDetail');
+          if (panel && panel.scrollIntoView) panel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        }
+      });
+    }
+    var catClose = $('catDetailClose');
+    if (catClose) {
+      catClose.addEventListener('click', function () {
+        var prev = selectedCat;
+        selectedCat = null;
+        renderPairs();
+        if (prev) {
+          var again = document.querySelector('#pairCategories button[data-key="' + prev + '"]');
+          if (again && again.focus) again.focus();
+        }
+      });
+    }
 
     // 업로드
     var drop = $('dropZone');

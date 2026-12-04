@@ -1,9 +1,8 @@
 # 내부 자료 — 공개 저장소에 올리지 마세요
+# (조닝맵·도면은 사용자 요청으로 공개 배포 대상에 포함했다. 아래 세 파일은 계속 제외.)
 data/store-data.js
 data/sales-seed.js
 data/vm-data.js
-data/zoning-seed.js
-data/floorplan-data.js
 
 # 업로드·작업 파일
 downloads/

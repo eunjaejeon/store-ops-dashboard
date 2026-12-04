@@ -217,6 +217,36 @@ table.data .sub { font-size: 11px; color: var(--muted); }
 .pair .meta { text-align: right; font-size: 11px; color: var(--muted); white-space: nowrap; }
 .pair .meta b { display: block; color: var(--ink); font-size: 13px; font-variant-numeric: tabular-nums; }
 
+/* 카테고리 조합 — 클릭해서 상세 상품군 패널 열기 */
+.pair-btn {
+  width: 100%; background: none; border: 0; border-bottom: 1px solid var(--line-2);
+  font: inherit; color: inherit; text-align: left; cursor: pointer; padding: 11px 6px;
+  border-radius: 8px; transition: background .15s;
+}
+.pair-btn:last-child { border-bottom: 0; }
+.pair-btn:hover { background: #f7f7f3; }
+.pair-btn.on { background: #f2f2ee; box-shadow: inset 3px 0 0 #111; }
+.pair-btn:focus-visible { outline: 2px solid #111; outline-offset: 2px; }
+.pair-btn .meta .chev { display: block; margin-top: 2px; font-size: 9px; font-style: normal; color: #82827c; }
+.pair-btn.on .meta .chev { color: #111; }
+
+.cat-detail {
+  margin-top: 16px; border: 1px solid var(--line); border-radius: 14px;
+  background: #fbfbf9; padding: 14px 16px 16px;
+}
+.cat-detail[hidden] { display: none; }
+.cat-detail .cd-head {
+  display: flex; align-items: flex-start; justify-content: space-between; gap: 12px;
+  margin-bottom: 10px;
+}
+.cat-detail h5 { font-size: 13.5px; font-weight: 700; letter-spacing: -.02em; }
+.cat-detail .cd-head .cap { margin-top: 3px; }
+table.data.pair-detail { font-size: 12px; }
+table.data.pair-detail th { position: sticky; top: 0; background: #fbfbf9; z-index: 1; }
+table.data.pair-detail td { padding: 8px 8px; }
+table.data.pair-detail td.nm { min-width: 140px; }
+table.data.pair-detail td .sub { display: block; font-weight: 400; color: var(--muted); margin-top: 1px; }
+
 .rec-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; }
 .rec {
   border: 1px solid var(--line); border-radius: 14px; padding: 16px; background: #fff;

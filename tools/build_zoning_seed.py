@@ -343,7 +343,7 @@ def main():
     total_items = sum(z['itemCount'] for z in zones)
     payload = {
         'meta': {
-            'source': '11월 인스토어 플랜_조닝맵(공유용) — ' + source,
+            'source': '11월 인스토어 플랜_조닝맵(공유용) · 66p PDF',
             'generatedAt': datetime.datetime.now().strftime('%Y-%m-%d %H:%M'),
             'zoneCount': len(zones),
             'itemCount': total_items,
@@ -353,7 +353,7 @@ def main():
     }
     body = json.dumps(payload, ensure_ascii=False, separators=(',', ':'))
     open('seongsuiro-system/data/zoning-seed.js', 'w', encoding='utf-8').write(
-        '/* 조닝맵 시드 — 존별 상품 목록 (build_zoning_seed.py). 내부 자료. */\n'
+        '/* 조닝맵 시드 — 성수이로점 11월 조닝맵 존별 상품 목록 (build_zoning_seed.py로 생성). 공개 배포용. */\n'
         'window.SEONGSUIRO_ZONING = window.SEONGSUIRO_ZONING || ' + body + ';\n')
     print('zones', len(zones), 'items', total_items, 'products', sum(len(z['products']) for z in zones),
           'bytes', len(body.encode()), 'source', source)
