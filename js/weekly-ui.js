@@ -5,7 +5,7 @@
   'use strict';
   var MS = global.MS = global.MS || {};
   var U = MS.WeeklyUI = {};
-  var state = { res: null, zoneFilter: 'all', catGender: '맨즈' };
+  var state = { res: null, zoneFilter: 'all', catGender: '맨즈', selectedWeek: null, zoneChartInsts: {} };
 
   function $(id) { return document.getElementById(id); }
   function esc(s) {
@@ -24,6 +24,10 @@
     return (v > 0 ? '+' : '') + v.toFixed(1) + '%p';
   }
   function cls(v) { return v > 0 ? 'up' : v < 0 ? 'down' : 'flat'; }
+  function won(v) {
+    var a = Math.abs(v || 0);
+    return a >= 10000 ? man(a) + '만' : MS.num(a) + '원';
+  }
   function dateSpan(w) {
     return MS.Weekly.dateLabel(w.start) + '–' + MS.Weekly.dateLabel(w.end);
   }
@@ -56,6 +60,7 @@
     var res = state.res;
     var weeks = completeWeeks(res);
     var latest = res.latest, prev = res.prev;
+    renderWeekChips();
     if (!weeks.length) {
       $('weeklyTable').innerHTML = '<tbody><tr><td class="empty">완전한 7일 주차가 없습니다. 판매 기간이 2주 이상이어야 주간 비교가 됩니다.</td></tr></tbody>';
       $('weeklyLatest').textContent = '—';
@@ -64,10 +69,11 @@
       return;
     }
     $('weeklyLatest').textContent = latest.label + ' 기준';
-    $('weeklyCap').textContent = '완전한 7일 주차(월–일)만 비교 · 실결제금액(반품 반영) · ' + weeks.length + '주';
+    $('weeklyCap').textContent = '완전한 7일 주차(월–일)만 비교 · 실결제금액(반품 반영) · ' + weeks.length + '주 · 주차를 누르면 전주 대비 변동 분석';
 
     var head = '<thead><tr><th>구분</th>' + weeks.map(function (w) {
-      return '<th class="num' + (w === latest ? ' now' : '') + '">' + w.label +
+      return '<th class="num week-head' + (w === latest ? ' now' : '') + '" data-week="' + w.key + '" title="' +
+        w.label + ' 전주 대비 상품 변동 보기">' + w.label +
         '<span class="sub">' + dateSpan(w) + '</span></th>';
     }).join('') + '<th class="num">전주비' + (prev ? '<span class="sub">' + prev.label + '→' + latest.label + '</span>' : '') + '</th></tr></thead>';
 
@@ -105,8 +111,34 @@
     $('weeklyInsight').innerHTML = parts.map(function (p) { return '<span>' + p + '</span>'; }).join('');
     $('weeklyInsight').className = 'insight';
 
+    markWeekHeads();
     renderWeeklyChart(weeks);
     renderWeeklyCats();
+  }
+
+  /* ---------------- 주차 선택 칩 ---------------- */
+  function renderWeekChips() {
+    var box = $('weekChips');
+    if (!box || !state.res) return;
+    box.innerHTML = '<span class="week-chips-label">주차 선택</span>' +
+      state.res.weeks.map(function (w) {
+        var on = state.selectedWeek === w.key;
+        return '<button type="button" class="week-chip' + (on ? ' on' : '') + '" data-week="' + w.key +
+          '" aria-pressed="' + on + '"><b>' + w.label + '</b><span class="sub">' + dateSpan(w) +
+          (w.complete ? '' : ' · ' + w.days + '일') + '</span></button>';
+      }).join('') +
+      '<span class="cap week-hint">주차·차트·표 헤더를 누르면 전주 대비 상품 변동이 열립니다</span>';
+  }
+
+  function markWeekHeads() {
+    ['weeklyTable', 'zoneWeeklyTable'].forEach(function (id) {
+      var t = $(id);
+      if (!t) return;
+      var ths = t.querySelectorAll('th[data-week]');
+      for (var i = 0; i < ths.length; i++) {
+        ths[i].classList.toggle('sel', ths[i].getAttribute('data-week') === state.selectedWeek);
+      }
+    });
   }
 
   function renderWeeklyChart(weeks) {
@@ -186,6 +218,216 @@
       '<p class="cap" style="line-height:1.6;margin-top:6px">상의 = 니트·가디건 · 스웻·후드 · 티셔츠 · 셔츠 · 이너웨어 / 하의 = 팬츠 · 데님 · 원피스·스커트 / 잡화·이너 = 액세서리·양말·슈즈·홈·뷰티</p>';
   }
 
+  /* ---------------- 2. 주차 클릭 → 전주 대비 변동 분석 ---------------- */
+  function rateTag(x) {
+    if (x.isNew) return '<span class="tag green">신규</span>';
+    if (x.rate == null) return '<span class="sub">—</span>';
+    return '<span class="di-rate ' + cls(x.rate) + '">' + pct(x.rate) + '</span>';
+  }
+  function stockBadge(x) {
+    if (x.stock == null) return '<span class="di-stock none">재고 미입력</span>';
+    return '<span class="di-stock ' + x.stockState + '">' + esc(x.stockText) + '</span>';
+  }
+  function drillList(list, dir, emptyText) {
+    if (!list.length) return '<p class="empty">' + emptyText + '</p>';
+    return list.map(function (x, i) {
+      var sign = x.deltaRev >= 0 ? '+' : '−';
+      var qtySign = x.deltaQty >= 0 ? '+' : '−';
+      return '<div class="drill-item ' + dir + '">' +
+        '<div class="di-head"><span class="rank">' + (i + 1) + '</span><b>' + esc(x.name) + '</b>' +
+        '<span class="di-val ' + dir + '">' + sign + won(x.deltaRev) + '</span></div>' +
+        '<div class="di-nums">전주 ' + won(x.revPrev) + ' → <b>금주 ' + won(x.revNow) + '</b> ' + rateTag(x) +
+        ' · 수량 ' + MS.num(x.qtyPrev) + '→' + MS.num(x.qtyNow) + '개 (' + qtySign + MS.num(Math.abs(x.deltaQty)) + ')</div>' +
+        '<div class="di-meta">' + esc(x.code) + ' · ' + (x.zoneName ? esc(x.zoneName) : '조닝 미매칭') + ' · ' + stockBadge(x) + '</div>' +
+        '</div>';
+    }).join('');
+  }
+  function topList(list, total) {
+    if (!list.length) return '<p class="empty">이 주에 판매된 상품이 없습니다.</p>';
+    return list.map(function (x, i) {
+      var share = total ? x.revNow / total : 0;
+      return '<div class="drill-item top">' +
+        '<div class="di-head"><span class="rank">' + (i + 1) + '</span><b>' + esc(x.name) + '</b>' +
+        '<span class="di-val">' + won(x.revNow) + '</span></div>' +
+        '<div class="di-nums">' + MS.num(x.qtyNow) + '개 판매 · 이 주 구성비 <b>' + MS.pct(share, 1) + '</b></div>' +
+        '<div class="di-meta">' + esc(x.code) + ' · ' + (x.zoneName ? esc(x.zoneName) : '조닝 미매칭') + ' · ' + stockBadge(x) + '</div>' +
+        '</div>';
+    }).join('');
+  }
+
+  function renderDrill() {
+    var card = $('weekDrillCard');
+    if (!card) return;
+    var res = state.res;
+    var d = res && state.selectedWeek ? res.drilldowns[state.selectedWeek] : null;
+    if (!d) { card.hidden = true; return; }
+    card.hidden = false;
+    var w = d.week, pv = d.prev;
+    $('weekDrillTitle').textContent = w.label + (pv ? ' 전주 대비 변동 분석' : ' 주간 상품 분석');
+    $('weekDrillCap').textContent = pv
+      ? pv.label + ' → ' + w.label + ' · ' + dateSpan(w) + ' · 실결제금액(반품 반영) 기준'
+      : dateSpan(w) + ' · ' + w.days + '일 집계 · 실결제금액(반품 반영) 기준';
+    var tag = $('weekDrillTag');
+    if (tag) tag.textContent = pv ? '전주 대비' : '전주 비교 없음';
+
+    $('weekDrillCause').innerHTML = '<div class="cap strong" style="margin-bottom:8px">원인 추정</div>' +
+      '<ul class="drill-cause-list">' + d.summary.map(function (s) {
+        return '<li class="' + s.kind + '">' + s.text + '</li>';
+      }).join('') + '</ul>';
+
+    var upCol = $('weekDrillUpCol'), downCol = $('weekDrillDownCol');
+    var upTitle = $('weekDrillUpTitle');
+    if (upCol && upCol.parentNode) upCol.parentNode.classList.toggle('single', !pv);
+    if (!pv) {
+      if (upTitle) upTitle.innerHTML = '이 주 매출 상위 상품';
+      if (downCol) downCol.hidden = true;
+      $('weekDrillUp').innerHTML = topList(d.tops, w.total);
+    } else {
+      if (upTitle) upTitle.innerHTML = '매출 상승 기여 상품 TOP <span class="cap" style="font-weight:400">증감액 순 · ' + Math.min(d.maxItems, d.upCount) + '종</span>';
+      if (downCol) downCol.hidden = false;
+      $('weekDrillUp').innerHTML = drillList(d.up, 'up', '전주보다 매출이 늘어난 상품이 없습니다.');
+      $('weekDrillDown').innerHTML = drillList(d.down, 'down', '전주보다 매출이 줄어든 상품이 없습니다.');
+    }
+
+    var foot = pv
+      ? '상승 ' + MS.num(d.upCount) + '종 중 ' + Math.min(d.maxItems, d.upCount) + '종 · 하락 ' + MS.num(d.downCount) + '종 중 ' +
+        Math.min(d.maxItems, d.downCount) + '종 표시. 등락률은 전주 매출 대비이며 전주 0원은 신규입니다. 조닝은 상품명 매칭 기준입니다.'
+      : '비교할 전주가 없는 주차입니다. 해당 주 매출 상위 10종과 구성비를 표시합니다.';
+    $('weekDrillFoot').textContent = foot;
+  }
+
+  U.selectWeek = function (key) {
+    if (!state.res || !state.res.drilldowns[key]) return;
+    if (state.selectedWeek === key) { U.closeDrill(); return; }
+    state.selectedWeek = key;
+    renderWeekChips();
+    markWeekHeads();
+    renderDrill();
+    var card = $('weekDrillCard');
+    if (card && card.scrollIntoView) {
+      try { card.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); } catch (e) {}
+    }
+  };
+  U.closeDrill = function () {
+    state.selectedWeek = null;
+    var card = $('weekDrillCard');
+    if (card) card.hidden = true;
+    renderWeekChips();
+    markWeekHeads();
+  };
+
+  /* ---------------- 2-b. 맨즈 · 우먼즈 조닝별 주간 차트 ---------------- */
+  var ZONE_COLORS = ['#111111', '#1f4fd8', '#1d6b46', '#d2292b', '#a9690a', '#7a5cff', '#0d7f7f',
+    '#c2185b', '#5d4037', '#00838f', '#8d6e63', '#556b2f', '#b8860b', '#4a4a8a', '#9c27b0'];
+
+  function chartNote(g) {
+    var parts = [(g.gender === '남성' ? '맨즈' : '우먼즈') + ' 조닝 ' + g.zones.length + '개 · ' + g.weeks.length + '주'];
+    if (g.fallback) parts.push('완전한 7일 주차가 없어 매출이 있는 주차로 표시');
+    if (g.omitted.length) parts.push('차트 제외: ' + g.omitted.map(function (z) { return z.name; }).join(', ') + ' (완전 주차 판매 없음)');
+    return parts.join(' · ');
+  }
+
+  function chartFallback(c, text) {
+    var wrap = c.parentNode;
+    if (!wrap) return;
+    var old = wrap.querySelector('.chart-fallback');
+    if (old) old.remove();
+    var fb = document.createElement('div');
+    fb.className = 'chart-fallback';
+    fb.textContent = text;
+    wrap.appendChild(fb);
+  }
+
+  function drawZoneChart(id, data, noteId) {
+    var c = $(id);
+    var note = $(noteId);
+    if (note) note.textContent = chartNote(data);
+    if (!c) return;
+    if (state.zoneChartInsts[id]) {
+      try { state.zoneChartInsts[id].destroy(); } catch (e) {}
+      delete state.zoneChartInsts[id];
+    }
+    if (!data.weeks.length) { chartFallback(c, '완전한 7일 주차가 없습니다. 판매 기간이 2주 이상이어야 주간 추이가 됩니다.'); return; }
+    if (!data.zones.length) { chartFallback(c, '이 구분에 매칭된 조닝 매출이 없습니다.'); return; }
+    if (!global.Chart) { chartFallback(c, '차트를 불러오지 못했습니다. 아래 조닝 표에서 수치를 확인하세요.'); return; }
+    var oldFb = c.parentNode && c.parentNode.querySelector('.chart-fallback');
+    if (oldFb) oldFb.remove();
+    var totals = data.totals;
+    state.zoneChartInsts[id] = new global.Chart(c, {
+      type: 'line',
+      data: {
+        labels: data.labels,
+        datasets: data.zones.map(function (z, i) {
+          var color = ZONE_COLORS[i % ZONE_COLORS.length];
+          return {
+            label: z.name, data: z.values, borderColor: color, backgroundColor: color,
+            tension: 0.28, borderWidth: 1.8, pointRadius: 2.2, pointHoverRadius: 4.5,
+            pointBorderWidth: 1, pointBackgroundColor: '#fff'
+          };
+        })
+      },
+      options: {
+        responsive: true, maintainAspectRatio: false,
+        interaction: { mode: 'index', intersect: false },
+        onClick: function (evt, els) {
+          var pick = els && els[0];
+          if (!pick && this.getElementsAtEventForMode) {
+            var found = this.getElementsAtEventForMode(evt, 'index', { intersect: false }, true);
+            pick = found && found[0];
+          }
+          if (pick && data.weeks[pick.index]) U.selectWeek(data.weeks[pick.index].key);
+        },
+        plugins: {
+          legend: {
+            display: true, position: 'bottom',
+            labels: { boxWidth: 9, boxHeight: 9, usePointStyle: true, pointStyle: 'line', padding: 9, font: { size: 9.5 }, color: '#3a3a38' }
+          },
+          tooltip: {
+            backgroundColor: '#111', padding: 10, cornerRadius: 8, displayColors: true,
+            callbacks: {
+              title: function (items) {
+                var w = data.weeks[items[0].dataIndex];
+                return w ? w.label + ' (' + dateSpan(w) + ')' : '';
+              },
+              label: function (ctx) {
+                var v = ctx.parsed.y || 0;
+                var tot = totals[ctx.dataIndex] || 0;
+                return ctx.dataset.label + ' ' + man(v) + '만원 (' + MS.pct(v / (tot || 1), 1) + ')';
+              }
+            }
+          }
+        },
+        scales: {
+          x: { grid: { display: false }, ticks: { color: '#82827c', font: { size: 10 } }, border: { color: '#e4e4df' } },
+          y: { beginAtZero: true, grid: { color: '#f0f0ec' }, ticks: { color: '#82827c', font: { size: 10 }, callback: function (v) { return Math.round(v / 10000) + '만'; } }, border: { display: false } }
+        }
+      }
+    });
+  }
+
+  function renderZoneTrends() {
+    var res = state.res;
+    var men = MS.Weekly.zoneChart(res, '남성');
+    var women = MS.Weekly.zoneChart(res, '우먼');
+    drawZoneChart('chartZoneMen', men, 'zoneMenNote');
+    drawZoneChart('chartZoneWomen', women, 'zoneWomenNote');
+    var sharedSeen = {};
+    var shared = men.shared.concat(women.shared).filter(function (z) {
+      if (sharedSeen[z.id]) return false;
+      sharedSeen[z.id] = true;
+      return true;
+    });
+    var cap = $('zoneTrendCap');
+    if (cap) {
+      var txt = '완전한 7일 주차(월–일) · 조닝맵 상품명 매칭 기준 · 선을 누르면 해당 주차 변동 분석';
+      if (shared.length) {
+        txt += ' · 공용 VP(' + shared.map(function (z) { return z.name; }).join(', ') + ')는 맨즈·우먼즈 어느 쪽에도 넣지 않았습니다' +
+          (shared[0].latest ? ' (최신 ' + man(shared[0].latest) + '만 · 조닝 매출의 ' + MS.pct(shared[0].share, 1) + ')' : '');
+      }
+      cap.textContent = txt;
+    }
+  }
+
   /* ---------------- 2. 조닝별 주간 추이 ---------------- */
   function renderZone() {
     var res = state.res;
@@ -196,7 +438,8 @@
     rows = rows.slice().sort(function (x, y) { return (y.latest || 0) - (x.latest || 0); });
 
     var head = '<thead><tr><th>조닝</th>' + weeks.map(function (w) {
-      return '<th class="num' + (w === latest ? ' now' : '') + '">' + w.label + '</th>';
+      return '<th class="num week-head' + (w === latest ? ' now' : '') + '" data-week="' + w.key + '" title="' +
+        w.label + ' 전주 대비 상품 변동 보기">' + w.label + '</th>';
     }).join('') + '<th class="num">전주비</th><th class="num">구성비</th><th class="num">재고</th></tr></thead>';
     var body = '<tbody>';
     if (!rows.length) {
@@ -338,10 +581,14 @@
   /* ---------------- 이벤트 · 렌더 ---------------- */
   U.render = function () {
     state.res = U.build();
+    state.selectedWeek = null;
+    var drill = $('weekDrillCard');
+    if (drill) drill.hidden = true;
     if (!state.res) return;
     renderWeekly();
     renderZone();
     renderMovers();
+    renderZoneTrends();
     if (MS.VMUI && MS.VMUI.renderInsights) {
       try { MS.VMUI.renderInsights(state.res); } catch (e) { console.error(e); }
     }
@@ -357,5 +604,24 @@
         renderZone();
       });
     }
+
+    /* 주차 칩 · 표 헤더 클릭 → 변동 분석 패널 */
+    var chips = $('weekChips');
+    if (chips) {
+      chips.addEventListener('click', function (e) {
+        var b = e.target.closest ? e.target.closest('button.week-chip') : null;
+        if (b) U.selectWeek(b.dataset.week);
+      });
+    }
+    ['weeklyTable', 'zoneWeeklyTable'].forEach(function (id) {
+      var t = $(id);
+      if (!t) return;
+      t.addEventListener('click', function (e) {
+        var th = e.target.closest ? e.target.closest('th[data-week]') : null;
+        if (th && th.dataset.week) U.selectWeek(th.dataset.week);
+      });
+    });
+    var close = $('weekDrillClose');
+    if (close) close.addEventListener('click', function () { U.closeDrill(); });
   };
 })(window);

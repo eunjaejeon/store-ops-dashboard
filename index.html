@@ -8,7 +8,7 @@
 <meta name="description" content="무신사스탠다드 성수이로점 주간 조닝 추이·매출 분석 대시보드와 WWS/DWS 스케줄 자동화, 차주 레이아웃 도구" />
 <link rel="preconnect" href="https://cdn.jsdelivr.net" />
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" />
-<link rel="stylesheet" href="css/styles.css?v=20261205c" />
+<link rel="stylesheet" href="css/styles.css?v=20261205d" />
 </head>
 <body>
 <div class="app">
@@ -65,6 +65,7 @@
             <div><h3>주차별 매출 추이</h3><p class="cap" id="weeklyCap">완전한 7일 주차(월–일)만 비교 · 실결제금액(반품 반영)</p></div>
             <span class="tag dark" id="weeklyLatest">—</span>
           </header>
+          <div class="week-chips" id="weekChips" role="group" aria-label="주차 선택"></div>
           <div class="tbl-wrap" style="max-height:none"><table class="data week" id="weeklyTable"></table></div>
           <div class="insight" id="weeklyInsight"></div>
           <div class="grid grid-2" style="margin-top:16px;gap:22px">
@@ -77,6 +78,48 @@
               <div id="weeklyCats"></div>
             </div>
           </div>
+        </section>
+
+        <!-- ===== 맨즈 · 우먼즈 조닝별 주간 매출 ===== -->
+        <section class="card" id="zoneTrendCard">
+          <header class="card-head">
+            <div><h3>맨즈 · 우먼즈 조닝별 주간 매출</h3><p class="cap" id="zoneTrendCap">완전한 7일 주차(월–일) · 조닝맵 상품명 매칭 기준</p></div>
+          </header>
+          <div class="grid grid-2" style="gap:22px">
+            <div>
+              <h4 class="cap strong">맨즈 조닝 주간 매출</h4>
+              <div class="chart-wrap" style="height:250px"><canvas id="chartZoneMen"></canvas></div>
+              <p class="cap zone-note" id="zoneMenNote"></p>
+            </div>
+            <div>
+              <h4 class="cap strong">우먼즈 조닝 주간 매출</h4>
+              <div class="chart-wrap" style="height:250px"><canvas id="chartZoneWomen"></canvas></div>
+              <p class="cap zone-note" id="zoneWomenNote"></p>
+            </div>
+          </div>
+        </section>
+
+        <!-- ===== 주차 클릭 → 전주 대비 변동 분석 ===== -->
+        <section class="card drill" id="weekDrillCard" hidden>
+          <header class="card-head">
+            <div><h3 id="weekDrillTitle">주차 변동 분석</h3><p class="cap" id="weekDrillCap"></p></div>
+            <div class="drill-head-right">
+              <span class="tag amber" id="weekDrillTag">전주 대비</span>
+              <button type="button" class="btn ghost small" id="weekDrillClose" aria-label="변동 분석 닫기">닫기 ✕</button>
+            </div>
+          </header>
+          <div class="drill-cause" id="weekDrillCause"></div>
+          <div class="grid grid-2 drill-grid">
+            <div id="weekDrillUpCol">
+              <h4 class="cap strong" id="weekDrillUpTitle">매출 상승 기여 상품 TOP</h4>
+              <div id="weekDrillUp"></div>
+            </div>
+            <div id="weekDrillDownCol">
+              <h4 class="cap strong">매출 하락 영향 상품 TOP</h4>
+              <div id="weekDrillDown"></div>
+            </div>
+          </div>
+          <p class="cap" id="weekDrillFoot" style="margin-top:12px;line-height:1.7"></p>
         </section>
 
         <!-- ===== 조닝별 주간 추이 ===== -->
@@ -541,28 +584,28 @@
 <script src="vendor/chart.umd.min.js"></script>
 <script src="vendor/xlsx.full.min.js"></script>
 <!-- 실데이터 (내부 자료 · 공개 저장소 제외). 없으면 아래 데모 파일이 대신 쓰입니다. -->
-<script src="data/store-data.js?v=20261205c"></script>
-<script src="data/sales-seed.js?v=20261205c"></script>
-<script src="data/vm-data.js?v=20261205c"></script>
-<script src="data/zoning-seed.js?v=20261205c"></script>
-<script src="data/floorplan-data.js?v=20261205c"></script>
-<script src="data/demo/store-demo.js?v=20261205c"></script>
-<script src="data/demo/sales-demo.js?v=20261205c"></script>
-<script src="data/demo/vm-demo.js?v=20261205c"></script>
-<script src="data/demo/zoning-demo.js?v=20261205c"></script>
-<script src="data/demo/floorplan-demo.js?v=20261205c"></script>
-<script src="js/store-config.js?v=20261205c"></script>
-<script src="js/engine.js?v=20261205c"></script>
-<script src="js/recommend.js?v=20261205c"></script>
-<script src="js/schedule-logic.js?v=20261205c"></script>
-<script src="js/zoning.js?v=20261205c"></script>
-<script src="js/floorplan.js?v=20261205c"></script>
-<script src="js/vm.js?v=20261205c"></script>
-<script src="js/weekly.js?v=20261205c"></script>
-<script src="js/dashboard.js?v=20261205c"></script>
-<script src="js/schedule-ui.js?v=20261205c"></script>
-<script src="js/vm-ui.js?v=20261205c"></script>
-<script src="js/weekly-ui.js?v=20261205c"></script>
-<script src="js/app.js?v=20261205c"></script>
+<script src="data/store-data.js?v=20261205d"></script>
+<script src="data/sales-seed.js?v=20261205d"></script>
+<script src="data/vm-data.js?v=20261205d"></script>
+<script src="data/zoning-seed.js?v=20261205d"></script>
+<script src="data/floorplan-data.js?v=20261205d"></script>
+<script src="data/demo/store-demo.js?v=20261205d"></script>
+<script src="data/demo/sales-demo.js?v=20261205d"></script>
+<script src="data/demo/vm-demo.js?v=20261205d"></script>
+<script src="data/demo/zoning-demo.js?v=20261205d"></script>
+<script src="data/demo/floorplan-demo.js?v=20261205d"></script>
+<script src="js/store-config.js?v=20261205d"></script>
+<script src="js/engine.js?v=20261205d"></script>
+<script src="js/recommend.js?v=20261205d"></script>
+<script src="js/schedule-logic.js?v=20261205d"></script>
+<script src="js/zoning.js?v=20261205d"></script>
+<script src="js/floorplan.js?v=20261205d"></script>
+<script src="js/vm.js?v=20261205d"></script>
+<script src="js/weekly.js?v=20261205d"></script>
+<script src="js/dashboard.js?v=20261205d"></script>
+<script src="js/schedule-ui.js?v=20261205d"></script>
+<script src="js/vm-ui.js?v=20261205d"></script>
+<script src="js/weekly-ui.js?v=20261205d"></script>
+<script src="js/app.js?v=20261205d"></script>
 </body>
 </html>
