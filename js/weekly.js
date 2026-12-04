@@ -376,9 +376,39 @@
       var zoneNeg = zones.filter(function (z) { return z.delta < 0 && z.id; })
         .reduce(function (s, z) { return s + z.delta; }, 0);
       var unmatched = zones.filter(function (z) { return !z.id; })[0] || null;
+      var totalDelta = w.total - (pv ? pv.total : 0);
       zones.forEach(function (z) {
         z.rate = z.revPrev ? z.delta / z.revPrev : null;
         z.share = z.delta > 0 ? (zonePos ? z.delta / zonePos : 0) : (zoneNeg ? z.delta / zoneNeg : 0);
+        /* 전체 증감 대비 기여도 — 같은 방향이면 양수, 반대면 음수 */
+        z.contrib = totalDelta ? z.delta / Math.abs(totalDelta) : 0;
+      });
+
+      /* 조닝별 급증·하락 상품 TOP 10 (조닝 클릭 드릴다운) */
+      var zitems = {};
+      items.forEach(function (it) {
+        var k = it.zone || '_none';
+        (zitems[k] = zitems[k] || []).push(it);
+      });
+      var zoneMovers = {};
+      Object.keys(zitems).forEach(function (k) {
+        var list = zitems[k];
+        var zup = list.filter(function (x) { return x.deltaRev > 0; })
+          .sort(function (a, b) { return b.deltaRev - a.deltaRev; });
+        var zdn = list.filter(function (x) { return x.deltaRev < 0; })
+          .sort(function (a, b) { return a.deltaRev - b.deltaRev; });
+        var ztop = list.slice().sort(function (a, b) { return b.revNow - a.revNow; });
+        var z = zmap[k] || {};
+        zoneMovers[k] = {
+          id: k === '_none' ? null : k,
+          name: z.name || '조닝 미매칭', code: z.code || '', gender: z.gender || '',
+          revNow: z.revNow || 0, revPrev: z.revPrev || 0, delta: z.delta || 0,
+          contribution: z.contrib || 0,
+          up: pv ? zup.slice(0, 10) : [], down: pv ? zdn.slice(0, 10) : [],
+          tops: ztop.slice(0, 10),
+          upCount: pv ? zup.length : 0, downCount: pv ? zdn.length : 0,
+          items: list.length
+        };
       });
 
       var cmap = {};
@@ -410,7 +440,7 @@
           perDayNow: w.days ? w.total / w.days : 0,
           perDayPrev: pv && pv.days ? pv.total / pv.days : 0
         },
-        groups: groups, zones: zones, cats: cats,
+        groups: groups, zones: zones, cats: cats, zoneMovers: zoneMovers,
         up: pv ? upAll.slice(0, DRILL_MAX) : [], down: pv ? downAll.slice(0, DRILL_MAX) : [],
         upCount: pv ? upAll.length : 0, downCount: pv ? downAll.length : 0,
         posSum: posSum, negSum: negSum, zonePos: zonePos, zoneNeg: zoneNeg,

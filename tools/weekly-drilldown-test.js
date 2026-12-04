@@ -134,6 +134,23 @@ const zoneRow = res.zoneRows.filter(z => z.id === topZone.id)[0];
 check('조닝 기여 = 조닝 표 증감액', Math.abs(zoneRow.delta - topZone.delta) < 1,
   topZone.name + ' ' + Math.round(topZone.delta / 10000) + '만');
 
+/* 조닝별 성장 기여도 + 조닝별 상품 TOP 10 */
+const zm = d.zoneMovers;
+const topKey = topZone.id;
+check('조닝별 상품 데이터', Object.keys(zm).length >= 5 && Object.keys(zm).every(k => zm[k].up.length <= 10 && zm[k].down.length <= 10),
+  Object.keys(zm).length + '개 조닝');
+check('최상위 조닝 급증 상품은 그 조닝만', zm[topKey].up.length > 0 && zm[topKey].up.every(x => x.zone === topKey),
+  zm[topKey].up.length + '종');
+check('조닝 급증 상품 증감액 내림차순', zm[topKey].up.every((x, i) => i === 0 || zm[topKey].up[i - 1].deltaRev >= x.deltaRev));
+check('조닝 하락 상품 감소액 내림차순', zm[topKey].down.every((x, i) => i === 0 || zm[topKey].down[i - 1].deltaRev <= x.deltaRev));
+check('조닝별 매출 합 = 조닝 기여', Math.abs(zm[topKey].revNow - topZone.revNow) < 1 &&
+  Math.abs(zm[topKey].revPrev - topZone.revPrev) < 1);
+check('조닝 기여도 = 증감액/전체 증감', Math.abs(topZone.contrib - topZone.delta / Math.abs(d.total.delta)) < 1e-9,
+  (topZone.contrib * 100).toFixed(1) + '%');
+check('조닝 기여도 합 = 전체 증감(+1)', Math.abs(d.zones.reduce((s, z) => s + z.contrib, 0) - 1) < 1e-9,
+  d.zones.reduce((s, z) => s + z.contrib, 0));
+check('조닝 상품에 등락률 포함', zm[topKey].up.filter(x => !x.isNew).every(x => Math.abs(x.rate - x.deltaRev / x.revPrev) < 1e-9));
+
 /* ---------- 3. 원인 추정 요약 ---------- */
 const summary = d.summary.map(s => s.text).join('\n');
 check('요약: 해당 주·전주', summary.indexOf('11/23주') >= 0 && summary.indexOf('11/16주') >= 0);
@@ -295,6 +312,34 @@ check('데모: 원인 추정 문장', dd && dd.summary.length >= 2 && dd.summary
   check('하락 목록에 재고', /재고/.test(q('#weekDrillDown').textContent));
   check('표 헤더 선택 표시', q('#weeklyTable th[data-week="2026-11-23"]').classList.contains('sel'));
 
+  /* 조닝별 성장 기여도 → 조닝 급증/하락 TOP 10 */
+  const zRows = qa('#weekDrillZoneList .zc-row');
+  check('조닝별 성장 기여도 목록', zRows.length >= 5, zRows.length + '개');
+  check('조닝 기여도에 전주→금주·기여도 %', /전주 [\d,]+만 → 금주 [\d,]+만/.test(zRows[0].textContent) &&
+    /전체 증감의/.test(zRows[0].textContent), zRows[0].textContent.replace(/\s+/g, ' ').slice(0, 70));
+  const firstZoneId = zRows[0].getAttribute('data-zone');
+  const firstZoneName = d.zones.filter(z => (z.id || '_none') === firstZoneId)[0].name;
+  click(zRows[0]);
+  check('조닝 클릭 → 조닝 상세 제목', q('#weekDrillTitle').textContent.indexOf(firstZoneName) >= 0,
+    q('#weekDrillTitle').textContent);
+  check('조닝 클릭 → 기여도 행 선택', q('#weekDrillZoneList .zc-row.on') &&
+    q('#weekDrillZoneList .zc-row.on').getAttribute('data-zone') === firstZoneId);
+  const zUp = Array.from(qa('#weekDrillUp .drill-item'));
+  const zDown = Array.from(qa('#weekDrillDown .drill-item'));
+  check('조닝 급증 TOP 10 이하', zUp.length > 0 && zUp.length <= 10, zUp.length);
+  check('조닝 하락 TOP 10 이하', zDown.length > 0 && zDown.length <= 10, zDown.length);
+  check('조닝 급증 목록은 그 조닝 상품만', zUp.every(el => el.textContent.indexOf(firstZoneName) >= 0) &&
+    q('#weekDrillUpTitle').textContent.indexOf(firstZoneName) >= 0);
+  check('조닝 하락 목록은 그 조닝 상품만', zDown.every(el => el.textContent.indexOf(firstZoneName) >= 0));
+  check('전체 보기 버튼 표시', q('#weekDrillReset').hidden === false);
+  click(q('#weekDrillReset'));
+  check('전체 보기 → 전체 목록 복귀', q('#weekDrillZoneList .zc-row.on') == null &&
+    /전주 대비 변동 분석/.test(q('#weekDrillTitle').textContent) && q('#weekDrillReset').hidden === true);
+  click(q('#weekDrillZoneList .zc-row'));
+  click(q('#weekDrillZoneList .zc-row'));
+  check('같은 조닝 다시 클릭 → 선택 해제', q('#weekDrillZoneList .zc-row.on') == null,
+    q('#weekDrillTitle').textContent);
+
   /* 다른 주차로 전환 */
   click(q('#weekChips button[data-week="2026-11-16"]'));
   check('다른 주차 전환', /11\/16주/.test(q('#weekDrillTitle').textContent) &&
@@ -312,6 +357,16 @@ check('데모: 원인 추정 문장', dd && dd.summary.length >= 2 && dd.summary
   /* 조닝 표 헤더도 연동 */
   click(q('#zoneWeeklyTable th[data-week="2026-11-16"]'));
   check('조닝 표 헤더 클릭 → 전환', /11\/16주/.test(q('#weekDrillTitle').textContent));
+
+  /* 조닝 추이 표의 조닝 행 클릭 → 그 조닝 상세 */
+  const zTableRow = q('#zoneWeeklyTable tbody tr[data-zone]');
+  const zTableId = zTableRow.getAttribute('data-zone');
+  const zTableName = window.MS.WeeklyUI.result().zoneRows.filter(z => z.id === zTableId)[0].name;
+  click(zTableRow);
+  check('조닝 표 행 클릭 → 조닝 상세', open() && q('#weekDrillTitle').textContent.indexOf(zTableName) >= 0,
+    q('#weekDrillTitle').textContent);
+  check('조닝 표 행 → 기여도 행 선택', q('#weekDrillZoneList .zc-row.on') &&
+    q('#weekDrillZoneList .zc-row.on').getAttribute('data-zone') === zTableId);
 
   /* 닫기 버튼 */
   click(q('#weekDrillClose'));
@@ -335,6 +390,63 @@ check('데모: 원인 추정 문장', dd && dd.summary.length >= 2 && dd.summary
   check('첫 주차 상위 상품 표시', qa('#weekDrillUp .drill-item').length === 10,
     qa('#weekDrillUp .drill-item').length);
   check('첫 주차 안내 문구', /전주/.test(q('#weekDrillCause').textContent));
+
+  /* 공개(데모) 모드 — 실제 조닝맵이 먼저 로드되고 판매·재고는 데모인 상태.
+     데모 판매는 데모 조닝맵으로 매칭돼야 차트·드릴다운이 빈 화면이 되지 않는다. */
+  const liveErrors = [];
+  const lvc = new VirtualConsole();
+  lvc.on('jsdomError', e => {
+    const msg = String(e && e.message || e);
+    if (!/Not implemented/.test(msg)) liveErrors.push(msg);
+  });
+  lvc.on('error', (...args) => liveErrors.push('console.error: ' + args.map(String).join(' ')));
+  const liveHtml = html.replace(/\s*<script src="data\/(?:store-data|sales-seed|vm-data)\.js[^"]*"><\/script>/g, '');
+  const ldom = new JSDOM(liveHtml, {
+    url: 'file://' + path.join(root, 'index.html'),
+    runScripts: 'dangerously', resources: 'usable', pretendToBeVisual: true, virtualConsole: lvc,
+    beforeParse(w) {
+      w.scrollTo = () => {};
+      w.HTMLElement.prototype.scrollIntoView = () => {};
+      w.alert = () => {};
+    }
+  });
+  await new Promise((resolve, reject) => {
+    let n = 0;
+    const t = setInterval(() => {
+      if (ldom.window.document.documentElement.dataset.ready === '1') { clearInterval(t); resolve(); }
+      else if (++n > 300) { clearInterval(t); reject(new Error('공개 모드 ready 타임아웃')); }
+    }, 50);
+  }).catch(e => check('공개 모드 초기화', false, e.message));
+  const L = ldom.window;
+  const LD = L.document;
+  const lq = s => LD.querySelector(s);
+  const lclick = el => el && el.dispatchEvent(new L.MouseEvent('click', { bubbles: true }));
+  check('공개 모드 = 데모 데이터', L.MS.DATA_MODE === 'demo', L.MS.DATA_MODE);
+  check('공개 모드: 데모 조닝맵으로 매칭', /데모 조닝맵/.test(L.MS.WeeklyUI.result().meta.zoningSource || ''),
+    L.MS.WeeklyUI.result().meta.zoningSource);
+  check('공개 모드: 맨즈 조닝 차트 데이터', /맨즈 조닝 [1-9]/.test(lq('#zoneMenNote').textContent), lq('#zoneMenNote').textContent);
+  check('공개 모드: 우먼즈 조닝 차트 데이터', /우먼즈 조닝 [1-9]/.test(lq('#zoneWomenNote').textContent), lq('#zoneWomenNote').textContent);
+  check('공개 모드: 조닝 표에 데모 조닝', /남성 아우터|우먼 아우터|남성 팬츠/.test(lq('#zoneWeeklyTable').textContent));
+  const lMenChart = L.__charts.filter(x => x.canvas === 'chartZoneMen')[0];
+  check('공개 모드: 맨즈 차트 시리즈', !!lMenChart && lMenChart.cfg.data.datasets.length >= 3,
+    lMenChart && lMenChart.cfg.data.datasets.length);
+  lclick(lq('#weekChips button[data-week="2026-11-23"]'));
+  check('공개 모드: 주차 클릭 패널', !lq('#weekDrillCard').hidden && lq('#weekDrillTitle').textContent.indexOf('11/23주') >= 0,
+    lq('#weekDrillTitle').textContent);
+  const lz = lq('#weekDrillZoneList .zc-row');
+  check('공개 모드: 조닝 기여도 행', !!lz);
+  if (lz) {
+    const lzid = lz.getAttribute('data-zone');
+    const ldemo = L.MS.WeeklyUI.result().drilldowns['2026-11-23'];
+    const lzone = ldemo.zones.filter(z => (z.id || '_none') === lzid)[0];
+    lclick(lz);
+    check('공개 모드: 조닝 클릭 상세', lq('#weekDrillTitle').textContent.indexOf(lzone.name) >= 0,
+      lq('#weekDrillTitle').textContent);
+    const lItems = LD.querySelectorAll('#weekDrillUp .drill-item, #weekDrillDown .drill-item');
+    check('공개 모드: 조닝 상품 목록', lItems.length > 0 && lItems.length <= 20, lItems.length);
+  }
+  check('공개 모드: JS 오류 없음', liveErrors.length === 0, liveErrors.slice(0, 3).join(' | '));
+  ldom.window.close();
 
   check('JS 오류 없음', errors.length === 0, errors.slice(0, 3).join(' | '));
   dom.window.close();

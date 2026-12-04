@@ -632,6 +632,43 @@ table.data th.week-head.sel { background: #f1f1ec; box-shadow: inset 0 -2px 0 #1
 .drill-cause-list b { color: var(--ink); }
 .drill-grid { gap: 22px; }
 .drill-grid.single { grid-template-columns: 1fr; }
+.drill-zones { margin-bottom: 18px; }
+.drill-zone-head { display: flex; align-items: baseline; gap: 10px; }
+.drill-zone-head .cap.strong { flex: 1; }
+.zone-contrib {
+  display: flex; flex-direction: column; gap: 1px; max-height: 340px; overflow: auto;
+  border: 1px solid var(--line-2); border-radius: 12px; padding: 4px 10px; background: #fff;
+}
+.zc-row {
+  display: grid; grid-template-columns: 1fr auto; gap: 1px 10px;
+  border: 0; border-bottom: 1px dashed var(--line-2); background: transparent;
+  padding: 8px 4px; text-align: left; border-radius: 6px; transition: .12s;
+}
+.zc-row:last-child { border-bottom: 0; }
+.zc-row:hover { background: #fafaf7; }
+.zc-row.on { background: #111; color: #fff; }
+.zc-row.on .zc-meta, .zc-row.on .zc-share, .zc-row.on .zc-g { color: #bdbdb7; }
+.zc-row.on .zc-val.up { color: #7ee2b0; }
+.zc-row.on .zc-val.down { color: #ff9a99; }
+.zc-row.on .zc-bar { background: #3a3a38; }
+.zc-name {
+  display: flex; align-items: center; gap: 3px; min-width: 0;
+  font-size: 12px; font-weight: 650; letter-spacing: -.01em;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.zc-g { font-size: 9.5px; font-weight: 500; color: var(--muted); margin-left: 2px; }
+.zc-val { font-size: 12px; font-weight: 750; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.zc-meta { grid-column: 1 / 2; font-size: 10.5px; color: var(--muted); line-height: 1.5; font-variant-numeric: tabular-nums; }
+.zc-share { grid-column: 2 / 3; grid-row: 2; font-size: 10.5px; color: var(--muted); text-align: right; white-space: nowrap; }
+.zc-share b { color: var(--ink); font-variant-numeric: tabular-nums; }
+.zc-row.on .zc-share b { color: #fff; }
+.zc-bar { grid-column: 1 / 3; height: 3px; background: var(--line-2); border-radius: 2px; overflow: hidden; margin-top: 4px; }
+.zc-bar i { display: block; height: 100%; background: #111; }
+.zc-bar i.up { background: var(--green); }
+.zc-bar i.down { background: var(--red); }
+.zc-bar i.flat { background: var(--muted); }
+table.data tr.zone-row { cursor: pointer; }
+table.data tr.zone-row:hover td, table.data tr.zone-row:hover th { background: #fafaf7; }
 .drill-item { padding: 10px 0; border-bottom: 1px dashed var(--line-2); }
 .drill-item:last-child { border-bottom: 0; }
 .di-head { display: flex; align-items: baseline; gap: 8px; font-size: 12.5px; }
