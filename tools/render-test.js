@@ -103,7 +103,16 @@ waitReady().then(() => {
     /제외 인시/.test(q('#schedTable tfoot').textContent));
   check('KPI에 인시매상고', /인시매상고/.test(q('#schedKpi').textContent) && !!q('#kpiHourlyV'));
   check('직원 설정 행', qa('#staffTable tbody tr').length === 41);
-  check('시프트 템플릿', qa('#tplList .tpl-row[data-id]').length === 9, qa('#tplList .tpl-row[data-id]').length);
+  check('시프트 템플릿', qa('#tplList .tpl-row[data-id]').length === 10, qa('#tplList .tpl-row[data-id]').length);
+  const sptRow = q('#tplList .tpl-row[data-id="spt4"]');
+  const sptVals = sptRow ? Array.from(sptRow.querySelectorAll('input')).map((i) => i.value) : [];
+  check('오전 4시간 템플릿(09:00–13:30 · 30분 · 4h)', sptVals[1] === '09:00' && sptVals[2] === '13:30' &&
+    sptVals[3] === '30' && /4\.0h/.test(sptRow.textContent), sptVals.join(' / '));
+  check('희망휴무 수기 입력·일괄 삭제 버튼', !!q('#btnReqInput') && !!q('#btnReqClearAll') && !!q('#reqModal'));
+  const emptyReq = Array.from(qa('#staffTable input[data-f="reqOff"]')).filter((i) => i.value === '');
+  check('희망휴무 빈 칸은 빈 값 + 안내문 "없음"', emptyReq.length >= 1 &&
+    emptyReq.every((i) => i.getAttribute('placeholder') === '없음' && !/\d/.test(i.placeholder)),
+    emptyReq.length + '칸 · placeholder=' + (emptyReq[0] && emptyReq[0].getAttribute('placeholder')));
   check('필요 인원 표', qa('#needList tbody tr').length === 7);
 
   // 팝오버 동작
@@ -193,6 +202,36 @@ waitReady().then(() => {
   check('추가 직원 고정휴무 반영', !!newRow && /금토일/.test(newRow.querySelector('input[data-f="memo"]').value),
     newRow && newRow.querySelector('input[data-f="memo"]').value);
   check('모달 닫힘', q('#pasteModal').hidden === true);
+
+  // ---- 희망휴무 수기 입력 · 일괄 삭제 ----
+  q('#btnReqInput').dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+  check('희망휴무 모달 열림', q('#reqModal').hidden === false);
+  q('#reqText').value = '한새별: 12/14, 12/19\n문가온 2026-12-23';
+  q('#reqText').dispatchEvent(new window.Event('input', { bubbles: true }));
+  check('희망휴무 미리보기', /2명 · 3일/.test(q('#reqPreview').textContent), q('#reqPreview').textContent);
+  q('#reqApply').dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+  check('희망휴무 모달 닫힘', q('#reqModal').hidden === true);
+  const hanReq = q('#staffTable tr[data-name="한새별"] input[data-f="reqOff"]');
+  check('희망휴무 수기 입력 반영', hanReq && hanReq.value === '12/14, 12/19', hanReq && hanReq.value);
+
+  const reqInp = q('#staffTable tr[data-name="한새별"] input[data-f="reqOff"]');
+  reqInp.value = '12/14, 2026-12-25';
+  reqInp.dispatchEvent(new window.Event('change', { bubbles: true }));
+  const reqAfter = q('#staffTable tr[data-name="한새별"] input[data-f="reqOff"]');
+  check('희망휴무 칸 직접 입력(ISO 날짜)', reqAfter && reqAfter.value === '12/14, 12/25', reqAfter && reqAfter.value);
+
+  window.confirm = () => true;
+  q('#btnReqClearAll').dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+  const allReqEmpty = Array.from(qa('#staffTable input[data-f="reqOff"]')).every((i) => i.value === '');
+  check('희망휴무 일괄 삭제', allReqEmpty, qa('#staffTable input[data-f="reqOff"]').length + '칸');
+
+  // 전체 비우면 매일 관리자 미배치 경고가 뜬다
+  q('#btnClear').dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+  check('관리자 미배치 경고 문구', /관리자\(SM·MMC·FM\) 미배치/.test(q('#schedAlert').textContent),
+    q('#schedAlert').textContent.slice(0, 70).replace(/\s+/g, ' '));
+  check('관리자 미배치 경고 14건(오픈·마감 × 7일)',
+    (q('#schedAlert').textContent.match(/관리자\(SM·MMC·FM\) 미배치/g) || []).length >= 14,
+    (q('#schedAlert').textContent.match(/관리자\(SM·MMC·FM\) 미배치/g) || []).length);
 
   if (errors.length) {
     console.log('\nJS 오류:');

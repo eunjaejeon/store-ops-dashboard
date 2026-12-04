@@ -131,7 +131,8 @@ table { border-collapse: collapse; width: 100%; }
 .card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
 .card-head h3 { font-size: 14px; font-weight: 700; letter-spacing: -.02em; }
 .card-head .cap { font-size: 11.5px; color: var(--muted); margin-top: 3px; }
-.card-head .right { display: flex; gap: 6px; align-items: center; }
+.card-head .right { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
+.card-head { flex-wrap: wrap; }
 
 .grid { display: grid; gap: 16px; }
 .grid-3 { grid-template-columns: repeat(3, 1fr); }
@@ -343,7 +344,7 @@ table.sched td.name-cell .hrs.over { color: var(--red); font-weight: 700; }
 .cell:hover { background: #f2f2ee; }
 .cell.empty-cell { color: #c9c9c3; font-weight: 400; }
 .cell.sh-open { background: #eef2fb; color: #1f3a8a; }
-.cell.sh-open6, .cell.sh-open10, .cell.sh-late9 { background: #f4f6fc; color: #3b57a8; }
+.cell.sh-open6, .cell.sh-open10, .cell.sh-late9, .cell.sh-spt4 { background: #f4f6fc; color: #3b57a8; }
 .cell.sh-middle { background: #f6f4ee; color: #6a5a2a; }
 .cell.sh-close { background: #fbf0ee; color: #9a3b2c; }
 .cell.sh-close6, .cell.sh-close4 { background: #fdf6f4; color: #a8574a; }
@@ -414,6 +415,7 @@ table.staff input[type="text"], table.staff input[type="number"], table.staff in
   padding: 4px 6px; font: inherit; font-size: 12px; color: var(--ink);
 }
 table.staff input:hover { border-color: var(--line); }
+table.staff input::placeholder { color: #c8c8c2; font-weight: 400; }
 table.staff input:focus { outline: none; border-color: #111; background: #fff; }
 table.staff input[type="number"] { width: 58px; }
 .daytog { display: inline-flex; gap: 2px; }

@@ -14,6 +14,7 @@
     { id: 'open6', name: '오픈 6시간', start: '07:30', end: '14:30', brk: 60 },
     { id: 'open10', name: '10시 오픈', start: '10:00', end: '19:30', brk: 90 },
     { id: 'late9', name: '09시 오픈', start: '09:00', end: '18:00', brk: 60 },
+    { id: 'spt4', name: '오전 4시간', short: '오전4', start: '09:00', end: '13:30', brk: 30 },
     { id: 'middle', name: '미들', start: '11:00', end: '20:30', brk: 90 },
     { id: 'close', name: '마감', start: '13:30', end: '23:00', brk: 90 },
     { id: 'close6', name: '마감 6시간', start: '16:00', end: '23:00', brk: 60 },
@@ -31,6 +32,8 @@
 
   MS.ROLE_HOURS = { SM: 40, FM: 40, MMC: 40, LD: 40, FV: 40, VM: 40, FT: 40, PT30: 30, PT20: 20, SPT: 20 };
   MS.MANAGER_ROLES = ['SM', 'FM', 'MMC', 'LD'];
+  /* 매일 오픈·마감에 최소 1명 있어야 하는 책임자 (LD는 제외) */
+  MS.DUTY_MANAGERS = ['SM', 'MMC', 'FM'];
 
   var D = global.STORE_DATA;
   MS.DATA_MODE = (D && D.isDemo) ? 'demo' : (D ? 'real' : 'demo');

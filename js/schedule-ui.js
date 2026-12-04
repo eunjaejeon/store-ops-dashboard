@@ -25,6 +25,11 @@
     return e;
   }
 
+  /* 희망휴무 입력칸 표시 — 실제로 입력된 날짜만 보이고, 없으면 빈 칸 */
+  function reqOffText(s) {
+    return (s.reqOff || []).map(function (d) { return d.slice(5).replace('-', '/'); }).join(', ');
+  }
+
   /* ---------------- 상태 ---------------- */
   function load() {
     try {
@@ -42,6 +47,9 @@
             if (st.maxHours == null) st.maxHours = 48;
           });
           if (!s.targets) s.targets = Object.assign({}, MS.DEC_TARGETS || {});
+          // 새로 추가된 기본 시프트 템플릿(예: 오전 4시간)을 기존 저장분에도 반영
+          if (!s.templates) s.templates = [];
+          S.migrateTemplates(s.templates, MS.TEMPLATES);
           return s;
         }
       }
@@ -198,7 +206,7 @@
     });
   }
 
-  var TYPE_LABEL = { mao: '마오', fixed: '고정휴무', req: '희망휴무', coverage: '인원', hours: '시간', unavailable: '불가', consecutive: '연속' };
+  var TYPE_LABEL = { mao: '마오', fixed: '고정휴무', req: '희망휴무', coverage: '인원', hours: '시간', unavailable: '불가', consecutive: '연속', manager: '관리자' };
 
   function renderAlerts(res) {
     var box = $('schedAlert');
@@ -397,7 +405,7 @@
         var on = !only || only.indexOf(d) >= 0;
         return '<button data-f="only" data-dow="' + d + '" class="' + (on ? 'on' : '') + '">' + dayHead[d === 0 ? 6 : d - 1] + '</button>';
       }).join('') + '</div></td>';
-      html += '<td><input type="text" data-f="reqOff" value="' + esc((s.reqOff || []).map(function (d) { return d.slice(5).replace('-', '/'); }).join(', ')) + '" placeholder="12/05, 12/06"></td>';
+      html += '<td><input type="text" data-f="reqOff" value="' + esc(reqOffText(s)) + '" placeholder="없음" title="12/14 · 2026-12-14 처럼 날짜를 직접 적을 수 있습니다 (쉼표로 여러 날)"></td>';
       html += '<td><span class="chk"><input type="checkbox" data-f="al-open" ' + (s.allowed.open !== false ? 'checked' : '') + '>오픈</span>' +
         '<span class="chk" style="margin-left:4px"><input type="checkbox" data-f="al-middle" ' + (s.allowed.middle !== false ? 'checked' : '') + '>미들</span>' +
         '<span class="chk" style="margin-left:4px"><input type="checkbox" data-f="al-close" ' + (s.allowed.close !== false ? 'checked' : '') + '>마감</span></td>';
@@ -468,17 +476,8 @@
           } else if (f === 'memo') {
             s.memo = inp.value;
           } else if (f === 'reqOff') {
-            var base = S.parseKey(state.weekStart);
-            s.reqOff = inp.value.split(/[,\s]+/).map(function (t) {
-              var m = t.match(/^(\d{1,2})[\/.-](\d{1,2})$/);
-              if (!m) return null;
-              var y = base.getFullYear();
-              var d = new Date(y, +m[1] - 1, +m[2]);
-              // 연말·연초 주에서도 가장 가까운 해를 고른다
-              if (d - base > 180 * 86400000) d = new Date(y - 1, +m[1] - 1, +m[2]);
-              else if (base - d > 180 * 86400000) d = new Date(y + 1, +m[1] - 1, +m[2]);
-              return S.toKey(d);
-            }).filter(Boolean);
+            s.reqOff = S.parseReqOffText(inp.value, state.weekStart);
+            inp.value = reqOffText(s);
           } else if (f.indexOf('al-') === 0) {
             var k = f.slice(3);
             s.allowed[k] = inp.checked;
@@ -850,6 +849,75 @@
       (merged.updated.length ? ' · ' + merged.updated.length + '명 갱신' : ''), 'good');
   }
 
+  /* ---------------- 희망휴무 일괄 관리 ---------------- */
+  function openReqModal() {
+    var m = $('reqModal');
+    if (!m) return;
+    m.hidden = false;
+    var ta = $('reqText');
+    if (ta) { ta.value = ''; ta.focus(); }
+    var rep = $('reqReplace');
+    if (rep) rep.checked = false;
+    updateReqPreview();
+  }
+  function closeReqModal() {
+    var m = $('reqModal');
+    if (m) m.hidden = true;
+  }
+  function reqReplaceChecked() {
+    var rep = $('reqReplace');
+    return !!(rep && rep.checked);
+  }
+  function reqPreviewResult() {
+    var ta = $('reqText');
+    var copy = state.staff.map(function (s) { return { name: s.name, reqOff: (s.reqOff || []).slice() }; });
+    return S.applyReqOffText(copy, (ta && ta.value) || '', {
+      weekStart: state.weekStart, replace: reqReplaceChecked()
+    });
+  }
+  function updateReqPreview() {
+    var ta = $('reqText'), box = $('reqPreview');
+    if (!ta || !box) return;
+    if (!String(ta.value || '').trim()) { box.textContent = ''; return; }
+    var res = reqPreviewResult();
+    var names = res.applied.slice(0, 3).map(function (a) {
+      return a.name + ' ' + a.dates.map(function (d) { return d.slice(5).replace('-', '/'); }).join('·');
+    });
+    box.textContent = res.applied.length + '명 · ' + res.changed + '일 반영' +
+      (names.length ? ' · ' + names.join(', ') + (res.applied.length > 3 ? ' 외' : '') : '') +
+      (res.unknown.length ? ' · 이름 확인: ' + res.unknown.join(', ') : '') +
+      (res.errors.length ? ' · 형식 확인 ' + res.errors.length + '줄' : '');
+  }
+  function applyReq() {
+    var ta = $('reqText');
+    if (!ta) return;
+    var res = S.applyReqOffText(state.staff, ta.value || '', {
+      weekStart: state.weekStart, replace: reqReplaceChecked()
+    });
+    if (!res.applied.length) {
+      MS.toast('반영할 희망휴무가 없습니다. "이름: 12/14, 12/19" 형태로 적어 주세요.', 'bad');
+      return;
+    }
+    save();
+    U.render();
+    closeReqModal();
+    var msg = '희망휴무 반영 — ' + res.applied.length + '명 · ' + res.changed + '일';
+    if (res.unknown.length) msg += ' · 이름 확인 ' + res.unknown.join(', ');
+    if (res.errors.length) msg += ' · 형식 확인 ' + res.errors.length + '줄';
+    MS.toast(msg, (res.unknown.length || res.errors.length) ? 'bad' : 'good');
+  }
+
+  U.clearReqOff = function () {
+    var total = 0;
+    state.staff.forEach(function (s) { total += (s.reqOff || []).length; });
+    if (!total) { MS.toast('지울 희망휴무가 없습니다.'); return; }
+    if (!confirm('직원 ' + state.staff.length + '명의 희망휴무 ' + total + '일을 모두 비웁니다. 계속할까요?')) return;
+    var n = S.clearReqOff(state.staff);
+    save();
+    U.render();
+    MS.toast('희망휴무 ' + n + '일을 비웠습니다.', 'good');
+  };
+
   /* ---------------- 초기화 ---------------- */
   U.init = function () {
     state = load();
@@ -882,6 +950,17 @@
       if (e.target === $('pasteModal')) closePaste();
     });
 
+    if ($('btnReqInput')) $('btnReqInput').addEventListener('click', openReqModal);
+    if ($('btnReqClearAll')) $('btnReqClearAll').addEventListener('click', U.clearReqOff);
+    if ($('reqApply')) $('reqApply').addEventListener('click', applyReq);
+    if ($('reqCancel')) $('reqCancel').addEventListener('click', closeReqModal);
+    if ($('reqClose')) $('reqClose').addEventListener('click', closeReqModal);
+    if ($('reqText')) $('reqText').addEventListener('input', updateReqPreview);
+    if ($('reqReplace')) $('reqReplace').addEventListener('change', updateReqPreview);
+    if ($('reqModal')) $('reqModal').addEventListener('click', function (e) {
+      if (e.target === $('reqModal')) closeReqModal();
+    });
+
     $('btnAddStaff').addEventListener('click', function () {
       var name = prompt('추가할 직원 이름');
       if (!name) return;
@@ -912,7 +991,7 @@
       closePop();
     });
     document.addEventListener('keydown', function (e) {
-      if (e.key === 'Escape') { closePop(); closePaste(); }
+      if (e.key === 'Escape') { closePop(); closePaste(); closeReqModal(); }
     });
     window.addEventListener('resize', closePop);
 

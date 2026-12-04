@@ -63,6 +63,7 @@
   };
   S.kindOf = function (id) {
     if (S.isOff(id)) return 'off';
+    if (id === 'spt4') return 'open';   // 오전 4시간 — 오픈 계열로 집계
     if (/open/.test(id)) return 'open';
     if (/close|night/.test(id)) return 'close';
     if (/middle|late/.test(id)) return 'middle';
@@ -117,8 +118,9 @@
   /* ---------- 집계 ---------- */
   S.dayStats = function (state, weekStart) {
     var dates = S.datesOf(weekStart);
+    var DM = (MS.DUTY_MANAGERS || ['SM', 'MMC', 'FM']);
     return dates.map(function (date, i) {
-      var st = { date: date, dow: S.dowOf(date), open: 0, middle: 0, close: 0, total: 0, hours: 0, byShift: {} };
+      var st = { date: date, dow: S.dowOf(date), open: 0, middle: 0, close: 0, total: 0, hours: 0, byShift: {}, mgrOpen: 0, mgrClose: 0 };
       state.staff.forEach(function (s) {
         var id = (state.assign[s.name] || [])[i];
         if (S.isOff(id)) return;
@@ -127,6 +129,10 @@
         st.total++;
         st.byShift[id] = (st.byShift[id] || 0) + 1;
         st.hours += S.hours(id);
+        if (DM.indexOf(String(s.role || '').toUpperCase()) >= 0) {
+          if (k === 'open') st.mgrOpen++;
+          else if (k === 'close') st.mgrClose++;
+        }
       });
       return st;
     });
@@ -244,13 +250,28 @@
           });
         }
       });
+      // 오픈·마감에 책임자(SM·MMC·FM) 최소 1명
+      var DM = (MS.DUTY_MANAGERS || ['SM', 'MMC', 'FM']);
+      var dmText = DM.join('·');
+      if ((need.open || 0) > 0 && st.mgrOpen === 0) {
+        items.push({
+          type: 'manager', severity: 'warn', date: st.date, dayIdx: i, shift: 'open',
+          message: S.label(st.date) + ' ' + WD[st.dow] + ' · 오픈에 관리자(' + dmText + ') 미배치'
+        });
+      }
+      if ((need.close || 0) > 0 && st.mgrClose === 0) {
+        items.push({
+          type: 'manager', severity: 'warn', date: st.date, dayIdx: i, shift: 'close',
+          message: S.label(st.date) + ' ' + WD[st.dow] + ' · 마감에 관리자(' + dmText + ') 미배치'
+        });
+      }
     });
 
     // 심각도 정렬
     var rank = { error: 0, warn: 1 };
     items.sort(function (a, b) { return (rank[a.severity] - rank[b.severity]) || (a.dayIdx - b.dayIdx); });
 
-    var counts = { error: 0, warn: 0, mao: 0, fixed: 0, req: 0, coverage: 0, hours: 0, unavailable: 0, consecutive: 0 };
+    var counts = { error: 0, warn: 0, mao: 0, fixed: 0, req: 0, coverage: 0, hours: 0, unavailable: 0, consecutive: 0, manager: 0 };
     items.forEach(function (it) {
       counts[it.severity]++;
       counts[it.type] = (counts[it.type] || 0) + 1;
@@ -269,11 +290,19 @@
     var used = {}; // name -> [hours, days]
     staff.forEach(function (s) { used[s.name] = { hours: 0, days: 0 }; });
 
-    // 하루 최대 근무일수: 목표시간 / 8
-    function maxDays(s) { return Math.max(1, Math.min(6, Math.round(s.targetHours / 8) + (s.targetHours < 24 ? 1 : 0))); }
+    // 하루 최대 근무일수: 목표시간 / 8 (평일 4시간 고정 직원은 4시간씩)
+    var FOUR_RE = /4\s*시간|09:00\s*[-~–]\s*13:30|9\s*[-~–]\s*13:30/;
+    function fixed4(s) {
+      return String(s.role || '').toUpperCase() === 'SPT' || FOUR_RE.test(s.memo || '');
+    }
+    function maxDays(s) {
+      if (fixed4(s)) return Math.max(1, Math.min(6, Math.ceil((s.targetHours || 20) / 4)));
+      return Math.max(1, Math.min(6, Math.round(s.targetHours / 8) + (s.targetHours < 24 ? 1 : 0)));
+    }
 
     function cando(s, d, id) {
       var date = dates[d], dow = S.dowOf(date);
+      if (fixed4(s) && (dow === 0 || dow === 6)) return false;   // 평일만 근무
       if (s.fixedOff && s.fixedOff.indexOf(dow) >= 0) return false;
       if (s.onlyDays && s.onlyDays.length && s.onlyDays.indexOf(dow) < 0) return false;
       if (s.reqOff && s.reqOff.indexOf(date) >= 0) return false;
@@ -295,6 +324,8 @@
       if (kind === 'open') sc -= (s.pref && s.pref.close ? s.pref.close : 0) * 0.8;
       // 남은 날 배분: 앞쪽에서 인원을 태우지 않고 주 후반까지 남겨 둔다
       sc -= u.days * (1 + (6 - d) * 0.35);
+      // 평일 4시간 고정(SPT)은 오전 자리에 먼저 넣는다
+      if (fixed4(s) && kind === 'open') sc += 30;
       sc += Math.random() * 0.6;
       return sc;
     }
@@ -309,6 +340,11 @@
     function variantFor(s, kind) {
       var u = used[s.name];
       var rem = s.targetHours - u.hours;
+      // 평일 4시간 고정(SPT) → 오전 4시간(spt4) · 마감 4시간(close4)
+      if (fixed4(s)) {
+        var want = kind === 'close' ? 'close4' : 'spt4';
+        if (S.tpl(want) && u.hours + S.hours(want) <= s.maxHours + 0.01) return want;
+      }
       var list = VARIANTS[kind] || [kind];
       var best = null, bestDiff = 1e9;
       for (var i = 0; i < list.length; i++) {
@@ -327,30 +363,104 @@
       return best;
     }
 
+    /* (1) 관리자(SM·MMC·FM) 오픈·마감 슬롯을 먼저 확보한다.
+       날마다 오픈 1명·마감 1명이 필요하므로, 한 사람이 몰리지 않게 하루씩 짜 보면서
+       가장 많은 날을 채우는 배치를 고른다. 못 채운 날은 검증 경고로 남는다. */
+    var DM = MS.DUTY_MANAGERS || ['SM', 'MMC', 'FM'];
+    function isDM(s) { return DM.indexOf(String(s.role || '').toUpperCase()) >= 0; }
+    function needOf(dd) {
+      return (state.needs && state.needs[S.dowOf(dates[dd])]) || { open: 0, middle: 0, close: 0 };
+    }
+    function assignOne(s, dd, kind) {
+      var vid = variantFor(s, kind);
+      if (!vid) return false;
+      assign[s.name][dd] = vid;
+      used[s.name].hours += S.hours(vid);
+      used[s.name].days += 1;
+      return true;
+    }
+
+    var dms = staff.filter(isDM);
+    var byName = {};
+    staff.forEach(function (s) { byName[s.name] = s; });
+    var mgrPlan = [], mgrLoad = {}, mgrBest = { score: -1, plan: null }, mgrNodes = 0;
+    dms.forEach(function (s) { mgrLoad[s.name] = 0; });
+
+    function mgrDfs(d, score, prevClose) {
+      mgrNodes++;
+      if (score > mgrBest.score) { mgrBest.score = score; mgrBest.plan = JSON.parse(JSON.stringify(mgrPlan)); }
+      if (d >= 7 || mgrNodes > 30000) return;
+      var n = needOf(d);
+      var needOpen = (n.open || 0) > 0, needClose = (n.close || 0) > 0;
+      if (!needOpen && !needClose) { mgrDfs(d + 1, score, ''); return; }
+
+      var cand = dms.filter(function (s) {
+        return mgrLoad[s.name] < maxDays(s) && (cando(s, d, 'open') || cando(s, d, 'close'));
+      });
+      // 남은 근무일수가 많은 사람부터
+      cand.sort(function (a, b) {
+        return (maxDays(b) - mgrLoad[b.name]) - (maxDays(a) - mgrLoad[a.name]);
+      });
+      var openList = needOpen
+        ? cand.filter(function (s) { return cando(s, d, 'open') && s.name !== prevClose; })
+        : [];
+      if (!openList.length) openList = [null];
+
+      for (var oi = 0; oi < openList.length; oi++) {
+        var os = openList[oi];
+        if (os) { mgrLoad[os.name]++; mgrPlan[d] = mgrPlan[d] || {}; mgrPlan[d].open = os.name; }
+        var closeList = needClose
+          ? cand.filter(function (t) {
+            return cando(t, d, 'close') && (!os || t.name !== os.name) && mgrLoad[t.name] < maxDays(t);
+          })
+          : [null];
+        if (!closeList.length) closeList = [null];
+        for (var cj = 0; cj < closeList.length; cj++) {
+          var cs = closeList[cj];
+          if (cs) { mgrLoad[cs.name]++; mgrPlan[d].close = cs.name; }
+          mgrDfs(d + 1, score + (os ? 1 : 0) + (cs ? 1 : 0), cs ? cs.name : '');
+          if (cs) { mgrLoad[cs.name]--; delete mgrPlan[d].close; }
+        }
+        if (os) { mgrLoad[os.name]--; delete mgrPlan[d].open; }
+      }
+    }
+    mgrDfs(0, 0, '');
+    (mgrBest.plan || []).forEach(function (day, d) {
+      if (!day) return;
+      if (day.open && byName[day.open]) assignOne(byName[day.open], d, 'open');
+      if (day.close && byName[day.close]) assignOne(byName[day.close], d, 'close');
+    });
+
     for (var d = 0; d < 7; d++) {
       var dow = S.dowOf(dates[d]);
-      var need = (state.needs && state.needs[dow]) || { open: 0, middle: 0, close: 0 };
+      var need = needOf(d);
       var prevClosed = {};
       if (d > 0) {
         staff.forEach(function (s) {
           if (S.kindOf(assign[s.name][d - 1]) === 'close') prevClosed[s.name] = 1;
         });
       }
+      var haveOpen = 0, haveClose = 0;
+      staff.forEach(function (s) {
+        var k = S.kindOf(assign[s.name][d]);
+        if (k === 'open') haveOpen++;
+        else if (k === 'close') haveClose++;
+      });
 
-      function fill(idKind, count, key) {
+      function fill(idKind, count) {
         for (var n = 0; n < count; n++) {
           var best = null, bestScore = -1e9, bestId = null;
           for (var i = 0; i < staff.length; i++) {
             var s = staff[i];
             if (assign[s.name][d]) continue;
+            // 평일 4시간 고정(SPT)은 오전 자리만
+            if (fixed4(s) && idKind !== 'open') continue;
             // 마오 방지: 어제 마감한 직원은 오늘 오픈 불가
             if (idKind === 'open' && prevClosed[s.name]) continue;
-            if (key) { // 직급 지정(관리자)
-              if (key.roles && key.roles.indexOf(s.role) < 0) continue;
-              if (key.picked && key.picked[s.name]) continue;
-            }
+            // 마오 방지: 내일 오픈이 잡힌 직원은 오늘 마감 불가
+            if (idKind === 'close' && d < 6 && S.kindOf(assign[s.name][d + 1]) === 'open') continue;
             if (!cando(s, d, idKind)) continue;
-            var vid = variantFor(s, idKind, d);
+            var vid = variantFor(s, idKind);
             if (!vid) continue;
             var sc = score(s, d, idKind);
             if (sc > bestScore) { bestScore = sc; best = s; bestId = vid; }
@@ -359,20 +469,12 @@
           assign[best.name][d] = bestId;
           used[best.name].hours += S.hours(bestId);
           used[best.name].days += 1;
-          if (key && key.picked) key.picked[best.name] = 1;
         }
       }
 
-      var managers = { roles: MS.MANAGER_ROLES || ['SM', 'FM', 'MMC', 'LD'] };
-      // 관리자 오픈 1명 + 마감 1명 먼저 확보
-      var mgrOpen = { roles: managers.roles, picked: {} };
-      var mgrClose = { roles: managers.roles, picked: {} };
-      fill('open', 1, mgrOpen);
-      if (need.close > 0) fill('close', 1, mgrClose);
-
-      fill('open', Math.max(0, (need.open || 0) - 1), null);
-      fill('close', Math.max(0, (need.close || 0) - 1), null);
-      fill('middle', need.middle || 0, null);
+      fill('open', Math.max(0, (need.open || 0) - haveOpen));
+      fill('close', Math.max(0, (need.close || 0) - haveClose));
+      fill('middle', need.middle || 0);
     }
 
     // 마오 수리: 어제 마감 → 오늘 오픈인 직원을 교체/이동
@@ -410,6 +512,26 @@
       assign[s.name] = assign[s.name].map(function (id) { return id || 'off'; });
     });
     return assign;
+  };
+
+  /* 저장된 스케줄 상태 보정 — 나중에 추가된 기본 템플릿을 기존 저장분에도 넣는다
+     (사용자가 바꿔 둔 템플릿은 그대로 두고, 없는 것만 끼워 넣는다) */
+  S.migrateTemplates = function (templates, base) {
+    var list = templates || [];
+    var src = base || MS.TEMPLATES || [];
+    var added = [];
+    src.forEach(function (t, ti) {
+      if (list.some(function (x) { return x.id === t.id; })) return;
+      var at = 0;
+      if (ti > 0) {
+        var prevId = src[ti - 1].id, found = -1;
+        for (var i = 0; i < list.length; i++) if (list[i].id === prevId) { found = i; break; }
+        at = found >= 0 ? found + 1 : list.length;
+      }
+      list.splice(at, 0, JSON.parse(JSON.stringify(t)));
+      added.push(t.id);
+    });
+    return { templates: list, added: added };
   };
 
   /* ---------- 내보내기 ---------- */
@@ -566,6 +688,18 @@
     return '';
   }
 
+  /* 평일 전체를 가리키는 문구인지 ('평일만 일해', '주중', '월-금 4시간')
+     '평일 하루 4시간 마감 지각 인정'처럼 시간대만 말하는 문구는 제외 */
+  function isWeekdayScope(part) {
+    var t = String(part || '');
+    if (/주말\s*무관|상관\s*없|제한\s*없/.test(t)) return false;
+    if (/월\s*[-~–]\s*금|월-금|월부터\s*금/.test(t)) return true;
+    if (/주중/.test(t)) return true;
+    if (/평일/.test(t)) return /평일\s*(만|은|는|고정|근무|출근|일해|일함|풀)/.test(t) ||
+      !/\d\s*(시간|시)|이후|부터|이전|까지/.test(t);
+    return false;
+  }
+
   /* 고정휴무·근무조건 문구 해석
      '수토' / '토일 반고정' → 고정휴무, '금토일만 가능' → 가능 요일,
      '주말 마감 불가' → 메모(주 단위 조건은 모델 밖), '오픈만' → 가능 시프트 */
@@ -592,6 +726,14 @@
       clause.split(',').map(function (t) { return t.trim(); }).filter(Boolean).forEach(function (part) {
         if (!part || /무관|상관\s*없|제한\s*없/.test(part)) return;
         if (DUTY_RE.test(part)) return;
+        // '평일만', '주중', '월-금' → 월~금 근무 · 토일 고정휴무
+        if (isWeekdayScope(part)) {
+          if (/\d{1,2}:\d{2}|이후|부터|이전|까지/.test(part)) out.lateStart = true;
+          var wk = condKind(part) || clauseKind;
+          if (wk === 'off') fixed = fixed.concat([1, 2, 3, 4, 5]);
+          else { avail = avail.concat([1, 2, 3, 4, 5]); only = true; fixed = fixed.concat([0, 6]); }
+          return;
+        }
         // '4시 이후', '1:30-마감' 같은 시간대 조건은 요일 제약으로 읽지 않는다
         if (/이후|부터|이전|까지|시\s*[~\-]|\d{1,2}:\d{2}/.test(part)) { out.lateStart = true; return; }
         var days = dayCharsOf(part);
@@ -722,6 +864,98 @@
       if (out.indexOf(key) < 0) out.push(key);
     });
     return out;
+  };
+
+  /* 희망휴무 수기 입력 — '12/14', '2026-12-14', '12.14' 을 섞어서 적어도 읽는다.
+     기준 주(weekStart)에서 가장 가까운 연도로 맞춘다. */
+  S.parseReqOffText = function (text, base) {
+    var bd = (base instanceof Date) ? base : S.parseKey(S.normDateToday(base));
+    var re = /(\d{4})[.\-\/](\d{1,2})[.\-\/](\d{1,2})|(\d{1,2})[.\-\/](\d{1,2})/g;
+    var s = String(text == null ? '' : text);
+    var out = [], m;
+    while ((m = re.exec(s))) {
+      var d;
+      if (m[1]) {
+        d = new Date(+m[1], +m[2] - 1, +m[3]);
+      } else {
+        d = new Date(bd.getFullYear(), +m[4] - 1, +m[5]);
+        // 연말·연초 주에서도 가장 가까운 해를 고른다
+        if (d - bd > 180 * 86400000) d = new Date(bd.getFullYear() - 1, +m[4] - 1, +m[5]);
+        else if (bd - d > 180 * 86400000) d = new Date(bd.getFullYear() + 1, +m[4] - 1, +m[5]);
+      }
+      if (isNaN(d.getTime())) continue;
+      var key = S.toKey(d);
+      if (out.indexOf(key) < 0) out.push(key);
+    }
+    out.sort();
+    return out;
+  };
+
+  function normDateToday(v) {
+    if (v instanceof Date) return S.toKey(v);
+    var s = String(v == null ? '' : v).trim();
+    return /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : S.toKey(new Date());
+  }
+  S.normDateToday = normDateToday;
+
+  /* 모든 직원의 희망휴무를 비운다. 지운 날짜 수를 돌려준다. */
+  S.clearReqOff = function (staff) {
+    var n = 0;
+    (staff || []).forEach(function (s) {
+      n += (s.reqOff || []).length;
+      s.reqOff = [];
+    });
+    return n;
+  };
+
+  /* 희망휴무 일괄 수기 입력
+     '김하늘: 12/14, 12/19' 줄을 여러 개 받아 직원별 희망휴무로 반영한다.
+     이름만 적힌 줄은 등록된 이름과 맞춰 본다. */
+  S.applyReqOffText = function (staff, text, opts) {
+    opts = opts || {};
+    var list = staff || [];
+    var byName = {};
+    list.forEach(function (s) { byName[s.name] = s; });
+    var base = normDateToday(opts.weekStart);
+    var res = { applied: [], unknown: [], errors: [], changed: 0 };
+
+    String(text == null ? '' : text).split(/\r?\n/).forEach(function (raw, idx) {
+      var line = raw.trim();
+      if (!line || /^#/.test(line)) return;
+      var name = '', datesText = '';
+      var m = line.match(/^([^:：]+)[:：]\s*(.*)$/);
+      if (m) {
+        name = m[1].trim();
+        datesText = m[2];
+      } else {
+        // 이름을 먼저 떼어 낸다 (등록된 이름 중 가장 긴 것부터)
+        var hit = '';
+        Object.keys(byName).forEach(function (n) {
+          if (line.indexOf(n) === 0 && n.length > hit.length) hit = n;
+        });
+        if (hit) { name = hit; datesText = line.slice(hit.length); }
+        else {
+          var parts = line.split(/\s+/);
+          name = parts.shift() || '';
+          datesText = parts.join(' ');
+        }
+      }
+      var dates = S.parseReqOffText(datesText, base);
+      if (!name || !dates.length) { res.errors.push({ line: idx + 1, text: line }); return; }
+      var s = byName[name];
+      if (!s) { res.unknown.push(name); return; }
+      if (opts.replace) {
+        s.reqOff = dates.slice();
+      } else {
+        var cur = (s.reqOff || []).slice();
+        dates.forEach(function (d) { if (cur.indexOf(d) < 0) cur.push(d); });
+        cur.sort();
+        s.reqOff = cur;
+      }
+      res.changed += dates.length;
+      res.applied.push({ name: name, dates: dates });
+    });
+    return res;
   };
 
   S.makeStaff = function (o) {
