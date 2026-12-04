@@ -635,6 +635,7 @@ table.data th.week-head.sel { background: #f1f1ec; box-shadow: inset 0 -2px 0 #1
 .drill-zones { margin-bottom: 18px; }
 .drill-zone-head { display: flex; align-items: baseline; gap: 10px; }
 .drill-zone-head .cap.strong { flex: 1; }
+#weekDrillReset[hidden] { display: none; }
 .zone-contrib {
   display: flex; flex-direction: column; gap: 1px; max-height: 340px; overflow: auto;
   border: 1px solid var(--line-2); border-radius: 12px; padding: 4px 10px; background: #fff;

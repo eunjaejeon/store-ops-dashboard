@@ -286,7 +286,7 @@
         '<span class="zc-val ' + dir + '">' + (z.delta > 0 ? '+' : z.delta < 0 ? '−' : '') + won(Math.abs(z.delta)) + '</span>' +
         '<span class="zc-meta">전주 ' + won(z.revPrev) + ' → 금주 ' + won(z.revNow) + ' · ' +
         (z.rate == null ? (z.revNow ? '신규' : '—') : pct(z.rate)) + '</span>' +
-        '<span class="zc-share">전체 증감의 <b>' + pct(z.contrib) + '</b></span>' +
+        '<span class="zc-share">전체 변동 대비 <b>' + pct(z.contrib) + '</b></span>' +
         '<span class="zc-bar"><i class="' + dir + '" style="width:' + width.toFixed(1) + '%"></i></span>' +
         '</button>';
     }).join('');

@@ -145,10 +145,11 @@ check('조닝 급증 상품 증감액 내림차순', zm[topKey].up.every((x, i) 
 check('조닝 하락 상품 감소액 내림차순', zm[topKey].down.every((x, i) => i === 0 || zm[topKey].down[i - 1].deltaRev <= x.deltaRev));
 check('조닝별 매출 합 = 조닝 기여', Math.abs(zm[topKey].revNow - topZone.revNow) < 1 &&
   Math.abs(zm[topKey].revPrev - topZone.revPrev) < 1);
-check('조닝 기여도 = 증감액/전체 증감', Math.abs(topZone.contrib - topZone.delta / Math.abs(d.total.delta)) < 1e-9,
+const zoneGross = d.zones.reduce((s, z) => s + Math.abs(z.delta), 0);
+check('조닝 기여도 = 증감액/전체 변동', Math.abs(topZone.contrib - topZone.delta / zoneGross) < 1e-9,
   (topZone.contrib * 100).toFixed(1) + '%');
-check('조닝 기여도 합 = 전체 증감(+1)', Math.abs(d.zones.reduce((s, z) => s + z.contrib, 0) - 1) < 1e-9,
-  d.zones.reduce((s, z) => s + z.contrib, 0));
+check('조닝 기여도 절대값 합 = 100%', Math.abs(d.zones.reduce((s, z) => s + Math.abs(z.contrib), 0) - 1) < 1e-9,
+  d.zones.reduce((s, z) => s + Math.abs(z.contrib), 0).toFixed(4));
 check('조닝 상품에 등락률 포함', zm[topKey].up.filter(x => !x.isNew).every(x => Math.abs(x.rate - x.deltaRev / x.revPrev) < 1e-9));
 
 /* ---------- 3. 원인 추정 요약 ---------- */
@@ -316,7 +317,7 @@ check('데모: 원인 추정 문장', dd && dd.summary.length >= 2 && dd.summary
   const zRows = qa('#weekDrillZoneList .zc-row');
   check('조닝별 성장 기여도 목록', zRows.length >= 5, zRows.length + '개');
   check('조닝 기여도에 전주→금주·기여도 %', /전주 [\d,]+만 → 금주 [\d,]+만/.test(zRows[0].textContent) &&
-    /전체 증감의/.test(zRows[0].textContent), zRows[0].textContent.replace(/\s+/g, ' ').slice(0, 70));
+    /전체 변동 대비/.test(zRows[0].textContent), zRows[0].textContent.replace(/\s+/g, ' ').slice(0, 70));
   const firstZoneId = zRows[0].getAttribute('data-zone');
   const firstZoneName = d.zones.filter(z => (z.id || '_none') === firstZoneId)[0].name;
   click(zRows[0]);

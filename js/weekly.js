@@ -376,12 +376,13 @@
       var zoneNeg = zones.filter(function (z) { return z.delta < 0 && z.id; })
         .reduce(function (s, z) { return s + z.delta; }, 0);
       var unmatched = zones.filter(function (z) { return !z.id; })[0] || null;
-      var totalDelta = w.total - (pv ? pv.total : 0);
+      /* 전체 변동(조닝 증감 절대값 합) 대비 기여도 — 상승·하락이 상쇄돼도
+         각 조닝의 몫이 100%를 넘지 않게 한다. 같은 방향이면 양수, 반대면 음수. */
+      var zoneGross = zones.reduce(function (sum, z) { return sum + Math.abs(z.delta); }, 0);
       zones.forEach(function (z) {
         z.rate = z.revPrev ? z.delta / z.revPrev : null;
         z.share = z.delta > 0 ? (zonePos ? z.delta / zonePos : 0) : (zoneNeg ? z.delta / zoneNeg : 0);
-        /* 전체 증감 대비 기여도 — 같은 방향이면 양수, 반대면 음수 */
-        z.contrib = totalDelta ? z.delta / Math.abs(totalDelta) : 0;
+        z.contrib = zoneGross ? z.delta / zoneGross : 0;
       });
 
       /* 조닝별 급증·하락 상품 TOP 10 (조닝 클릭 드릴다운) */
