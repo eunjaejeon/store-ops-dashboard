@@ -309,6 +309,13 @@
         '<span class="zc-bar"><i class="' + dir + '" style="width:' + width.toFixed(1) + '%"></i></span>' +
         '</button>';
     }).join('');
+    /* 주차를 바꾸면 목록을 맨 위부터, 조닝을 고르면 그 행이 보이게 */
+    box.scrollTop = 0;
+    var onRow = box.querySelector('.zc-row.on');
+    if (onRow && box.getBoundingClientRect) {
+      var br = box.getBoundingClientRect(), rr = onRow.getBoundingClientRect();
+      if (rr.top < br.top || rr.bottom > br.bottom) box.scrollTop += (rr.top - br.top) - 20;
+    }
   }
 
   function renderDrill() {
