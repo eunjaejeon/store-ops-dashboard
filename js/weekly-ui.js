@@ -199,6 +199,13 @@
       return '<th class="num' + (w === latest ? ' now' : '') + '">' + w.label + '</th>';
     }).join('') + '<th class="num">전주비</th><th class="num">구성비</th><th class="num">재고</th></tr></thead>';
     var body = '<tbody>';
+    if (!rows.length) {
+      body += '<tr><td class="empty" colspan="' + (weeks.length + 4) + '" style="text-align:left">' +
+        (res.zoneRows.length
+          ? '선택한 구분에 매칭된 조닝 매출이 없습니다.'
+          : '이 판매 데이터에서는 조닝맵 상품명과 매칭된 매출이 없습니다. 실제 POS <b>판매 RAW</b>를 올리면 조닝별 매출·재고가 표시됩니다.') +
+        '</td></tr>';
+    }
     rows.forEach(function (z) {
       var pill = z.code || '';
       var label = z.rawName || z.name;

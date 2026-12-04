@@ -225,6 +225,8 @@ function setSynthetic(document, window) {
   check('[공개 상태] 05 실제 M/W 조닝 도면', /CITY LEISURE/.test(floorTxt) && /NEO GRUNGE/.test(floorTxt) && /POET GIRL/.test(floorTxt), '');
   check('[공개 상태] 05 도면 집기·면적', /아일랜드 행잉|유리면 행잉/.test(floorTxt) && /916\.48/.test(pd.querySelector('#vmFloorNote').textContent), '');
   check('[공개 상태] 05 도면 출처 표시', /평면도/.test(pd.querySelector('#vmFloorSource').textContent), pd.querySelector('#vmFloorSource').textContent);
+  check('[공개 상태] 01 조닝 추이 안내(데모 판매는 실제 조닝맵과 미매칭)',
+    /조닝맵 상품명과 매칭된 매출이 없습니다/.test(pd.querySelector('#zoneWeeklyTable').textContent), '');
   check('[공개 상태] JS 오류 없음', env.errs.length === 0, env.errs.slice(0, 3).join(' / '));
   env.dom.window.close();
 
