@@ -94,6 +94,14 @@ waitReady().then(() => {
   check('경고 패널', !!q('#schedAlert .alert'), q('#schedAlert').textContent.slice(0, 40));
   check('마오 경고 표시', /마오/.test(q('#schedAlert').textContent));
   check('일별 카드 7개', qa('#dayStrip .day-card').length === 7);
+  check('WWS 불러오기 버튼·파일 입력', !!q('#btnImportWws') && !!q('#wwsFile') &&
+    /\.xlsx/.test(q('#wwsFile').getAttribute('accept')), q('#wwsFile') && q('#wwsFile').getAttribute('accept'));
+  check('+ 여러 명 추가 버튼', !!q('#btnAddMany') && !!q('#pasteModal'));
+  check('일별 목표 매출 입력 7개', qa('#dayStrip input[data-tgt]').length === 7);
+  check('일별 인시매상고 표시', qa('#dayStrip .perf').length === 7 && /제외 인시/.test(q('#dayStrip').textContent));
+  check('표 하단 목표·인시매상고 행', /인시매상고/.test(q('#schedTable tfoot').textContent) &&
+    /제외 인시/.test(q('#schedTable tfoot').textContent));
+  check('KPI에 인시매상고', /인시매상고/.test(q('#schedKpi').textContent) && !!q('#kpiHourlyV'));
   check('직원 설정 행', qa('#staffTable tbody tr').length === 41);
   check('시프트 템플릿', qa('#tplList .tpl-row[data-id]').length === 9, qa('#tplList .tpl-row[data-id]').length);
   check('필요 인원 표', qa('#needList tbody tr').length === 7);
@@ -170,6 +178,21 @@ waitReady().then(() => {
     sel.dispatchEvent(new window.Event('change', { bubbles: true }));
     check('존 변경 저장', true);
   }
+
+  // ---- 여러 명 추가 (붙여넣기) ----
+  const staffBefore = qa('#staffTable tbody tr').length;
+  q('#btnAddMany').dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+  check('붙여넣기 모달 열림', q('#pasteModal').hidden === false);
+  q('#pasteText').value = '한새별 PT20 금토일만 가능\n문가온 FT 수토 고정 휴무';
+  q('#pasteText').dispatchEvent(new window.Event('input', { bubbles: true }));
+  check('붙여넣기 미리보기', /2명 인식/.test(q('#pastePreview').textContent), q('#pastePreview').textContent);
+  q('#pasteApply').dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+  check('붙여넣기로 2명 추가', qa('#staffTable tbody tr').length === staffBefore + 2,
+    qa('#staffTable tbody tr').length + ' / ' + staffBefore);
+  const newRow = document.querySelector('#staffTable tr[data-name="한새별"]');
+  check('추가 직원 고정휴무 반영', !!newRow && /금토일/.test(newRow.querySelector('input[data-f="memo"]').value),
+    newRow && newRow.querySelector('input[data-f="memo"]').value);
+  check('모달 닫힘', q('#pasteModal').hidden === true);
 
   if (errors.length) {
     console.log('\nJS 오류:');

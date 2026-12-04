@@ -36,9 +36,12 @@
           s.staff.forEach(function (st) {
             if (!st.allowed) st.allowed = { open: true, middle: true, close: true };
             if (!st.reqOff) st.reqOff = [];
+            if (st.empNo == null) st.empNo = '';
+            if (st.hired == null) st.hired = '';
             if (st.targetHours == null) st.targetHours = 40;
             if (st.maxHours == null) st.maxHours = 48;
           });
+          if (!s.targets) s.targets = Object.assign({}, MS.DEC_TARGETS || {});
           return s;
         }
       }
@@ -49,6 +52,7 @@
       staff: d.staff,
       weeks: (function () { var w = {}; w[d.weekStart] = d.assign; return w; })(),
       needs: d.needs,
+      targets: Object.assign({}, MS.DEC_TARGETS || {}),
       templates: MS.TEMPLATES.slice()
     };
   }
@@ -83,6 +87,7 @@
   U.render = function () {
     var vs = viewState();
     var res = S.validate(vs, state.weekStart);
+    var perf = S.performance(vs, state.weekStart, state.targets);
     viol = {};
     res.items.forEach(function (it) {
       if (it.dayIdx < 0 || !it.staff) return;
@@ -90,14 +95,60 @@
       if (it.severity === 'error' || !viol[key]) viol[key] = it.severity;
     });
     renderWeekLabel();
-    renderKpi(res);
+    renderKpi(res, perf);
     renderAlerts(res);
-    renderDayStrip(res);
-    renderGrid(res);
+    renderDayStrip(res, perf);
+    renderGrid(res, perf);
     renderStaff();
     renderNeeds();
     renderTpl();
   };
+
+  /* ---------------- 인시매상고 표시 ---------------- */
+  function statusChip(st) {
+    var map = { ok: ['ok', '적정'], high: ['high', '높음'], low: ['low', '낮음'] };
+    var m = map[st] || ['', '—'];
+    return '<span class="chip ' + m[0] + '">' + m[1] + '</span>';
+  }
+
+  function perfHtml(p) {
+    if (!p) return '';
+    var out = '<span class="ph">제외 인시 <b>' + p.hoursNet.toFixed(1) + 'h</b></span>';
+    if (p.hourly != null) {
+      out += '<span class="ph"><b>₩' + (p.hourly / 10000).toFixed(1) + '만</b>/h</span>' + statusChip(p.status);
+    } else if (p.target > 0) {
+      out += '<span class="chip">인시 없음</span>';
+    }
+    return out;
+  }
+
+  function perfCurrent() {
+    return S.performance(viewState(), state.weekStart, state.targets);
+  }
+
+  /* 목표 매출만 바뀔 때 화면 전체를 다시 그리지 않고 숫자만 갱신 */
+  function repaintPerf() {
+    var perf = perfCurrent();
+    var dates = S.datesOf(state.weekStart);
+    document.querySelectorAll('[data-perf]').forEach(function (n) {
+      var i = dates.indexOf(n.getAttribute('data-perf'));
+      if (i >= 0) n.innerHTML = perfHtml(perf.days[i]);
+    });
+    var hv = document.getElementById('kpiHourlyV'), hf = document.getElementById('kpiHourlyF');
+    if (hv) hv.innerHTML = perf.total.hourly != null ? '₩' + (perf.total.hourly / 10000).toFixed(1) + '<small>만/h</small>' : '—';
+    if (hf) hf.textContent = 'VM·FV·SPT 제외 ' + Math.round(perf.total.hoursNet) + 'h';
+    var tv = document.getElementById('kpiTargetV'), tf = document.getElementById('kpiTargetF');
+    if (tv) tv.innerHTML = perf.total.target ? MS.wonShort(perf.total.target) + '<small>원</small>' : '—';
+    if (tf) tf.textContent = '일 입력 ' + perf.days.filter(function (d) { return d.target; }).length + '/7일';
+    document.querySelectorAll('td[data-foot]').forEach(function (td) {
+      var p = perf.days[dates.indexOf(td.getAttribute('data-date'))];
+      if (!p) return;
+      var k = td.getAttribute('data-foot');
+      if (k === 'target') td.innerHTML = p.target ? MS.wonShort(p.target) : '—';
+      else if (k === 'net') td.innerHTML = p.hoursNet.toFixed(0) + '<span class="hrs">h</span>';
+      else td.innerHTML = p.hourly != null ? '<span class="hrs">₩' + (p.hourly / 10000).toFixed(1) + '만</span>' + statusChip(p.status) : '—';
+    });
+  }
 
   function renderWeekLabel() {
     var dates = S.datesOf(state.weekStart);
@@ -106,11 +157,10 @@
     $('wkLabel').title = state.weekStart + ' 주';
   }
 
-  function renderKpi(res) {
+  function renderKpi(res, perf) {
     var vs = viewState();
     var stats = S.staffStats(vs, state.weekStart);
     var totalHours = stats.reduce(function (s, x) { return s + x.hours; }, 0);
-    var dayHrs = res.dayStats.map(function (d) { return d.hours; });
     var totalSlots = res.dayStats.reduce(function (s, d) { return s + d.total; }, 0);
     var needSlots = res.dayStats.reduce(function (s, d) {
       var n = state.needs[d.dow] || {};
@@ -120,20 +170,28 @@
     state.staff.forEach(function (s) {
       (vs.assign[s.name] || []).forEach(function (id) { if (!id) emptyCells++; });
     });
+    var targetDays = perf.days.filter(function (d) { return d.target; }).length;
 
     var cards = [
       { label: '주간 연인원', value: MS.num(totalSlots) + '<small>명</small>', foot: '필요 ' + MS.num(needSlots) + '명' },
       { label: '주간 총 인시', value: Math.round(totalHours) + '<small>h</small>', foot: '일평균 ' + Math.round(totalHours / 7) + 'h' , dark: true },
+      { label: '목표 매출', id: 'kpiTarget', value: perf.total.target ? MS.wonShort(perf.total.target) + '<small>원</small>' : '—', foot: '일 입력 ' + targetDays + '/7일' },
+      { label: '인시매상고', id: 'kpiHourly', value: perf.total.hourly != null ? '₩' + (perf.total.hourly / 10000).toFixed(1) + '<small>만/h</small>' : '—', foot: 'VM·FV·SPT 제외 ' + Math.round(perf.total.hoursNet) + 'h' },
       { label: '위반', value: (res.counts.error || 0) + '<small>건</small>', foot: '경고 ' + (res.counts.warn || 0) + '건' },
       { label: '마오', value: (res.counts.mao || 0) + '<small>건</small>', foot: (res.counts.mao ? '즉시 수정 필요' : '없음') },
       { label: '고정·희망휴무 충돌', value: ((res.counts.fixed || 0) + (res.counts.req || 0)) + '<small>건</small>', foot: '가능요일 위반 ' + (res.counts.unavailable || 0) },
       { label: '빈 칸', value: MS.num(emptyCells) + '<small>칸</small>', foot: '미배정 셀' }
     ];
     var box = $('schedKpi');
+    box.className = 'kpi-grid k5';
     box.innerHTML = '';
     cards.forEach(function (c) {
       var node = el('div', 'kpi' + (c.dark ? ' dark' : ''),
         '<div class="label">' + c.label + '</div><div class="value">' + c.value + '</div><div class="foot">' + c.foot + '</div>');
+      if (c.id) {
+        node.querySelector('.value').id = c.id + 'V';
+        node.querySelector('.foot').id = c.id + 'F';
+      }
       if (c.label === '마오' && res.counts.mao) node.querySelector('.value').style.color = 'var(--red)';
       if (c.label === '위반' && res.counts.error) node.querySelector('.value').style.color = 'var(--red)';
       box.appendChild(node);
@@ -176,12 +234,12 @@
     });
   }
 
-  function renderDayStrip(res) {
+  function renderDayStrip(res, perf) {
     var box = $('dayStrip');
     box.innerHTML = '';
     res.dayStats.forEach(function (st, i) {
       var need = state.needs[st.dow] || {};
-      var target = MS.DEC_TARGETS && MS.DEC_TARGETS[st.date];
+      var p = perf.days[i];
       var node = el('div', 'day-card' + (st.dow === 0 || st.dow === 6 ? ' we' : ''));
       node.innerHTML =
         '<div class="dw">' + MS.WEEKDAY[st.dow] + '요일</div>' +
@@ -191,10 +249,21 @@
         '<span>미들 <b>' + st.middle + '</b>/' + (need.middle || 0) + '</span>' +
         '<span>마감 <b>' + st.close + '</b>/' + (need.close || 0) + '</span>' +
         '</div>' +
-        '<div class="tgt">' + (target ? '목표 ' + MS.wonShort(target) + '원 · ' : '') + '인시 ' + st.hours.toFixed(0) + 'h</div>';
+        '<label class="tgt-row">목표 <input type="number" min="0" step="100" data-tgt="' + st.date + '" value="' +
+          (p && p.target ? Math.round(p.target / 10000) : '') + '" placeholder="만원">만원</label>' +
+        '<div class="perf" data-perf="' + st.date + '">' + perfHtml(p) + '</div>';
       box.appendChild(node);
     });
     box.querySelectorAll('.short').forEach(function (n) { n.style.color = 'var(--red)'; });
+    box.querySelectorAll('input[data-tgt]').forEach(function (inp) {
+      inp.addEventListener('change', function () {
+        var v = Math.max(0, Number(inp.value) || 0);
+        state.targets[inp.getAttribute('data-tgt')] = Math.round(v) * 10000;
+        save();
+        repaintPerf();
+      });
+      inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') inp.blur(); });
+    });
   }
 
   function shiftClass(id) {
@@ -207,7 +276,7 @@
     return 'sh-' + id;
   }
 
-  function renderGrid(res) {
+  function renderGrid(res, perf) {
     var vs = viewState();
     var dates = S.datesOf(state.weekStart);
     var t = $('schedTable');
@@ -215,7 +284,7 @@
     dates.forEach(function (d) {
       var dow = S.dowOf(d);
       var we = dow === 0 || dow === 6;
-      var target = MS.DEC_TARGETS && MS.DEC_TARGETS[d];
+      var target = state.targets && state.targets[d];
       head += '<th class="' + (we ? 'we' : '') + '"><span class="d">' + S.label(d) + '</span>' +
         '<span class="n">' + MS.WEEKDAY[dow] + (target ? ' · ' + MS.wonShort(target) : '') + '</span></th>';
     });
@@ -228,6 +297,7 @@
       row.forEach(function (id) { if (!S.isOff(id)) hrs += S.hours(id); });
       body += '<tr data-name="' + esc(s.name) + '">';
       body += '<td class="name-cell"><span class="nm">' + esc(s.name) + '</span><span class="role">' + esc(s.role) + '</span>' +
+        (s.empNo ? '<span class="emp" title="사번">' + esc(s.empNo) + '</span>' : '') +
         '<span class="hrs ' + (hrs > s.maxHours + 0.01 ? 'over' : '') + '">' + (hrs ? hrs.toFixed(1) + 'h' : '0h') +
         ' / ' + (s.targetHours || 0) + 'h</span></td>';
       row.forEach(function (id, i) {
@@ -262,6 +332,20 @@
       var need = state.needs[st.dow] || {};
       var needTotal = (need.open || 0) + (need.middle || 0) + (need.close || 0);
       foot += '<td class="cnt ' + (st.total < needTotal ? 'short' : '') + '">' + st.total + '<span class="hrs">' + st.hours.toFixed(0) + 'h</span></td>';
+    });
+    foot += '</tr>';
+    foot += '<tr class="perf-foot"><td class="name-cell">목표 매출</td>';
+    perf.days.forEach(function (p) {
+      foot += '<td data-foot="target" data-date="' + p.date + '">' + (p.target ? MS.wonShort(p.target) : '—') + '</td>';
+    });
+    foot += '</tr><tr class="perf-foot"><td class="name-cell">제외 인시</td>';
+    perf.days.forEach(function (p) {
+      foot += '<td data-foot="net" data-date="' + p.date + '">' + p.hoursNet.toFixed(0) + '<span class="hrs">h</span></td>';
+    });
+    foot += '</tr><tr class="perf-foot"><td class="name-cell">인시매상고</td>';
+    perf.days.forEach(function (p) {
+      foot += '<td data-foot="hourly" data-date="' + p.date + '">' +
+        (p.hourly != null ? '<span class="hrs">₩' + (p.hourly / 10000).toFixed(1) + '만</span>' + statusChip(p.status) : '—') + '</td>';
     });
     foot += '</tr></tfoot>';
 
@@ -653,6 +737,119 @@
     });
   }
 
+  /* ---------------- WWS 불러오기 ---------------- */
+  function readText(file) {
+    return new Promise(function (resolve, reject) {
+      var fr = new FileReader();
+      fr.onload = function () { resolve(String(fr.result || '')); };
+      fr.onerror = function () { reject(fr.error || new Error('read error')); };
+      fr.readAsText(file, 'utf-8');
+    });
+  }
+  function readBuffer(file) {
+    return new Promise(function (resolve, reject) {
+      var fr = new FileReader();
+      fr.onload = function () { resolve(fr.result); };
+      fr.onerror = function () { reject(fr.error || new Error('read error')); };
+      fr.readAsArrayBuffer(file);
+    });
+  }
+
+  function applyWws(cand) {
+    var year = S.parseKey(state.weekStart).getFullYear();
+    var parsed = cand.parsed || S.parseWWSTable(cand.rows, { year: year });
+    if (!parsed.staff.length) { MS.toast('시트에서 직원을 찾지 못했습니다.', 'bad'); return; }
+
+    var incoming = {};
+    parsed.staff.forEach(function (s) { incoming[s.name] = 1; });
+    var overlap = state.staff.some(function (s) { return incoming[s.name]; });
+    if (state.staff.length && !overlap &&
+      !confirm('지금 직원 ' + state.staff.length + '명을 이 파일의 ' + parsed.staff.length + '명으로 교체합니다. 계속할까요?')) return;
+
+    var week = parsed.weekStart || state.weekStart;
+    var map = {};
+    parsed.staff.forEach(function (s) {
+      var row = (parsed.shifts[s.name] || []).map(function (id) { return id || 'off'; });
+      while (row.length < 7) row.push('off');
+      map[s.name] = row.slice(0, 7);
+    });
+    map._dirty = true;
+
+    state.staff = parsed.staff;
+    state.weekStart = week;
+    state.weeks[week] = map;
+    Object.keys(parsed.targets).forEach(function (d) { state.targets[d] = parsed.targets[d]; });
+    save();
+    U.render();
+
+    var nT = Object.keys(parsed.targets).length;
+    MS.toast('「' + cand.name + '」에서 ' + parsed.staff.length + '명 불러옴 · ' +
+      (parsed.weekStart ? S.label(parsed.weekStart) + ' 주' : '주차 미확인') +
+      (nT ? ' · 목표 매출 ' + nT + '일' : ''), 'good');
+  }
+
+  U.importFile = function (file) {
+    if (!file) return Promise.resolve();
+    MS.toast(file.name + ' 읽는 중…');
+    var fail = function (e) { MS.toast('파일을 읽지 못했습니다: ' + ((e && e.message) || e), 'bad'); };
+    if (/\.(csv|tsv|txt)$/i.test(file.name || '')) {
+      return readText(file).then(function (text) {
+        applyWws({ name: file.name, rows: S.parseDelimited(text) });
+      }).catch(fail);
+    }
+    if (!global.XLSX) { MS.toast('XLSX 라이브러리를 찾지 못했습니다.', 'bad'); return Promise.resolve(); }
+    return readBuffer(file).then(function (buf) {
+      var wb = global.XLSX.read(new Uint8Array(buf), { type: 'array' });
+      var sheets = wb.SheetNames.map(function (n) {
+        return {
+          name: n,
+          rows: global.XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: true, defval: '', blankrows: true })
+        };
+      });
+      var picked = S.pickWWSSheet(sheets, { year: S.parseKey(state.weekStart).getFullYear() });
+      if (!picked) { MS.toast('이름·직급 헤더가 있는 WWS 시트를 찾지 못했습니다.', 'bad'); return; }
+      applyWws(picked);
+    }).catch(fail);
+  };
+
+  /* ---------------- 여러 명 추가 ---------------- */
+  function openPaste() {
+    var m = $('pasteModal');
+    if (!m) return;
+    m.hidden = false;
+    var ta = $('pasteText');
+    if (ta) { ta.value = ''; ta.focus(); }
+    updatePastePreview();
+  }
+  function closePaste() {
+    var m = $('pasteModal');
+    if (m) m.hidden = true;
+  }
+  function updatePastePreview() {
+    var ta = $('pasteText'), box = $('pastePreview');
+    if (!ta || !box) return;
+    var text = ta.value || '';
+    if (!text.trim()) { box.textContent = ''; return; }
+    var res = S.parseStaffPaste(text, { year: S.parseKey(state.weekStart).getFullYear() });
+    var names = res.staff.slice(0, 4).map(function (s) { return s.name + '(' + s.role + ')'; });
+    box.textContent = res.staff.length + '명 인식' +
+      (names.length ? ' · ' + names.join(', ') + (res.staff.length > 4 ? ' 외' : '') : '') +
+      (res.errors.length ? ' · 확인 필요 ' + res.errors.length + '줄' : '');
+  }
+  function applyPaste() {
+    var ta = $('pasteText');
+    if (!ta) return;
+    var res = S.parseStaffPaste(ta.value || '', { year: S.parseKey(state.weekStart).getFullYear() });
+    if (!res.staff.length) { MS.toast('추가할 직원을 찾지 못했습니다. 이름이 들어갔는지 확인해 주세요.', 'bad'); return; }
+    var merged = S.mergeStaffList(state.staff, res.staff, 'merge');
+    state.staff = merged.staff;
+    save();
+    U.render();
+    closePaste();
+    MS.toast('직원 ' + merged.added.length + '명 추가' +
+      (merged.updated.length ? ' · ' + merged.updated.length + '명 갱신' : ''), 'good');
+  }
+
   /* ---------------- 초기화 ---------------- */
   U.init = function () {
     state = load();
@@ -668,6 +865,23 @@
     $('btnAuto').addEventListener('click', U.auto);
     $('btnRestore').addEventListener('click', U.restore);
     $('btnClear').addEventListener('click', U.clear);
+    var importBtn = $('btnImportWws'), wwsFile = $('wwsFile');
+    if (importBtn && wwsFile) {
+      importBtn.addEventListener('click', function () { wwsFile.value = ''; wwsFile.click(); });
+      wwsFile.addEventListener('change', function () {
+        var f = wwsFile.files && wwsFile.files[0];
+        if (f) U.importFile(f);
+      });
+    }
+    if ($('btnAddMany')) $('btnAddMany').addEventListener('click', openPaste);
+    if ($('pasteApply')) $('pasteApply').addEventListener('click', applyPaste);
+    if ($('pasteCancel')) $('pasteCancel').addEventListener('click', closePaste);
+    if ($('pasteClose')) $('pasteClose').addEventListener('click', closePaste);
+    if ($('pasteText')) $('pasteText').addEventListener('input', updatePastePreview);
+    if ($('pasteModal')) $('pasteModal').addEventListener('click', function (e) {
+      if (e.target === $('pasteModal')) closePaste();
+    });
+
     $('btnAddStaff').addEventListener('click', function () {
       var name = prompt('추가할 직원 이름');
       if (!name) return;
@@ -698,7 +912,7 @@
       closePop();
     });
     document.addEventListener('keydown', function (e) {
-      if (e.key === 'Escape') closePop();
+      if (e.key === 'Escape') { closePop(); closePaste(); }
     });
     window.addEventListener('resize', closePop);
 
