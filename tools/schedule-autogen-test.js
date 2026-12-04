@@ -241,4 +241,25 @@ const over = {
 const v4 = S.validate(over, week);
 ok('필요 인원 초과는 오류 아님', v4.counts.coverage === 0, JSON.stringify(v4.counts));
 
+/* 목표 시간 합이 필요 인원보다 적어도, 최소 인원은 채운다 (넘치는 인원 허용) */
+const tightNeeds = [
+  { open: 0, middle: 0, close: 0 },
+  { open: 1, middle: 0, close: 1 }, { open: 1, middle: 0, close: 1 },
+  { open: 1, middle: 0, close: 1 }, { open: 1, middle: 0, close: 1 },
+  { open: 1, middle: 0, close: 1 }, { open: 0, middle: 0, close: 0 }
+];
+const tight = {
+  staff: [mk('김하늘', 'SM', { targetHours: 32, maxHours: 48 }),
+    mk('전하준', 'MMC', { targetHours: 32, maxHours: 48 })],
+  assign: {},
+  needs: tightNeeds
+};
+const tasg = S.autoGenerate(tight, week);
+const tv = S.validate({ staff: tight.staff, assign: tasg, needs: tightNeeds }, week);
+ok('목표가 모자라도 최소 인원은 채움 (넘치는 인원 허용)', tv.counts.coverage === 0,
+  JSON.stringify(tv.counts));
+ok('그때는 목표 초과가 경고로만 표시', tv.counts.hours >= 1 &&
+  !tv.items.some(function (it) { return it.type === 'hours' && it.severity === 'error'; }),
+  JSON.stringify(tv.counts));
+
 console.log('\n' + (process.exitCode ? '일부 실패' : '전체 통과'));

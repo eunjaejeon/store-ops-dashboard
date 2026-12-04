@@ -755,6 +755,51 @@
       if (!fixedCnt) break;
     }
 
+    /* (4-b) 그래도 자리가 비면, 주 최대 시간 안에서 목표를 조금 넘겨서라도 채운다
+       (사용자 지시: 주 목표 시간이 우선이지만, 할당 인원이 모자라면 초과해도 괜찮다) */
+    function hoursOf(s) {
+      var h = 0;
+      assign[s.name].forEach(function (id) { if (!S.isOff(id)) h += S.hours(id); });
+      return h;
+    }
+    function topUp(d, k) {
+      var pick = null, pickSc = -1e9;
+      staff.forEach(function (s) {
+        if (assign[s.name][d] || !availDay(s, d)) return;
+        if (!canKind(s, k)) return;
+        if (maoBlock(s, d, k)) return;
+        var len = 0;
+        [4, 6, 8].forEach(function (L) {
+          if (!len && tplFor(s, d, k, L)) len = L;
+        });
+        if (!len) return;
+        var h = hoursOf(s);
+        if (h + len > (s.maxHours || 48) + 0.01) return;
+        var over = (h + len) - (s.targetHours || 0);
+        var sc = -over * 4 - h * 0.1 + rnd();
+        if (sc > pickSc) { pickSc = sc; pick = { s: s, len: len }; }
+      });
+      if (!pick) return false;
+      var id = tplFor(pick.s, d, k, pick.len);
+      if (!id) return false;
+      assign[pick.s.name][d] = id;
+      cnt[d][k]++;
+      return true;
+    }
+    for (var pt = 0; pt < 2; pt++) {
+      var added = 0;
+      for (var dtp = 0; dtp < 7; dtp++) {
+        var ndtp = needOf(dtp);
+        (function (d5, nd5) {
+          ['open', 'middle', 'close'].forEach(function (k) {
+            if (cnt[d5][k] >= (nd5[k] || 0)) return;
+            if (topUp(d5, k)) added++;
+          });
+        })(dtp, ndtp);
+      }
+      if (!added) break;
+    }
+
     /* (5) 마오(마감 → 다음날 오픈) 보정 — 같은 날 미들 근무자와 자리를 맞바꾼다 */
     for (var pm = 0; pm < 3; pm++) {
       var swapped = false;
