@@ -294,7 +294,7 @@
         ? won(z.revNow)
         : (z.delta > 0 ? '+' : z.delta < 0 ? '−' : '') + won(Math.abs(z.delta));
       var meta = noPrev
-        ? '이 주 ' + won(z.revNow) + ' · 조닝 상품 ' + MS.num(z.items) + '종'
+        ? '조닝 상품 ' + MS.num(z.items) + '종'
         : '전주 ' + won(z.revPrev) + ' → 금주 ' + won(z.revNow) + ' · ' +
           (z.rate == null ? (z.revNow ? '신규' : '—') : pct(z.rate));
       var shareText = noPrev
