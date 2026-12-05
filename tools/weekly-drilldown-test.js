@@ -312,6 +312,56 @@ check('데모: 원인 추정 문장', dd && dd.summary.length >= 2 && dd.summary
   check('하락 상품 목록', qa('#weekDrillDown .drill-item').length >= 5, qa('#weekDrillDown .drill-item').length);
   check('상승 목록에 등락률·수량', /%/.test(q('#weekDrillUp').textContent) && /수량/.test(q('#weekDrillUp').textContent));
   check('하락 목록에 재고', /재고/.test(q('#weekDrillDown').textContent));
+
+  /* 상품 클릭 → 색상·사이즈(바코드) 단위 상세 */
+  const downItem = q('#weekDrillDown .drill-item.clickable');
+  check('하락 상품은 클릭 가능', !!downItem && downItem.getAttribute('role') === 'button');
+  check('목록 상품명에 색상 없음',
+    Array.from(qa('#weekDrillDown .di-head b')).every(b => !/\[[^\[\]]{1,24}\]\s*$/.test(b.textContent)),
+    (qa('#weekDrillDown .di-head b')[0] || {}).textContent);
+  click(downItem);
+  const bd = downItem.querySelector('.bc-detail');
+  check('클릭 → 바코드 상세 열림', bd && !bd.hidden && downItem.getAttribute('aria-expanded') === 'true');
+  check('상세 요약에 바코드·색상 수', /바코드 \d+개 · 색상 \d+개/.test(bd.textContent),
+    (bd.querySelector('.bc-total') || {}).textContent);
+  check('상세 요약에 수량·매출 증감', /수량 [\d,]+ → [\d,]+개/.test(bd.textContent) && /매출 [\d,]+만 → [\d,]+만/.test(bd.textContent));
+  const bcHead = bd.querySelectorAll('table.bc-table thead th');
+  check('상세 표 9열(색상·사이즈·스타일코드·전주·당주·수량증감·매출)', bcHead.length === 9 &&
+    /색상/.test(bcHead[0].textContent) && /사이즈/.test(bcHead[1].textContent) && /스타일코드/.test(bcHead[2].textContent) &&
+    /전주/.test(bcHead[3].textContent) && /당주/.test(bcHead[4].textContent) && /수량 증감/.test(bcHead[5].textContent) &&
+    /전주 매출/.test(bcHead[6].textContent) && /당주 매출/.test(bcHead[7].textContent) && /매출 증감/.test(bcHead[8].textContent),
+    bcHead.length + '열');
+  const bcRows = Array.from(bd.querySelectorAll('tbody tr'));
+  check('바코드 행 표시', bcRows.length > 0, bcRows.length + '행');
+  function numOf(s) { return parseInt(String(s).replace(/−/g, '-').replace(/[^0-9-]/g, ''), 10) || 0; }
+  const bcDeltas = bcRows.map(tr => numOf(tr.children[5].textContent));
+  check('하락 상세는 수량 감소 큰 순', bcDeltas.every((v, i) => i === 0 || bcDeltas[i - 1] <= v),
+    bcDeltas.slice(0, 5).join(','));
+  const chips = bd.querySelectorAll('.bc-chip');
+  check('색상 소계 칩', chips.length >= 2, chips.length + '개');
+  const colorChip = bd.querySelector('.bc-chip[data-color]:not([data-color=""])');
+  click(colorChip);
+  const shown = Array.from(bd.querySelectorAll('tbody tr')).filter(tr => !tr.hidden);
+  check('색상 칩 클릭 → 그 색상만', shown.length > 0 &&
+    shown.every(tr => tr.getAttribute('data-color') === colorChip.getAttribute('data-color')), shown.length + '행');
+  click(bd.querySelector('.bc-chip.all'));
+  check('전체 칩 → 모든 바코드', Array.from(bd.querySelectorAll('tbody tr')).every(tr => !tr.hidden));
+  click(downItem);
+  check('다시 클릭 → 상세 접힘', downItem.querySelector('.bc-detail').hidden &&
+    downItem.getAttribute('aria-expanded') === 'false');
+
+  /* WoW 급락 표 행 클릭 → 바로 아래 상세 행 */
+  const mvRow = q('#moversDown tbody tr.clickable');
+  check('급락 표 행도 클릭 가능', !!mvRow && mvRow.getAttribute('role') === 'button');
+  click(mvRow);
+  const mvLine = q('#moversDown .bc-line');
+  check('급락 행 클릭 → 상세 행 열림', !!mvLine && /색상/.test(mvLine.textContent) && /사이즈/.test(mvLine.textContent) &&
+    mvRow.getAttribute('aria-expanded') === 'true');
+  click(mvRow);
+  check('다시 클릭 → 상세 행 닫힘', !q('#moversDown .bc-line') && !mvRow.classList.contains('open'));
+  const mvUp = q('#moversUp .mover.clickable');
+  click(mvUp);
+  check('급증 상품 클릭 → 상세 열림', !mvUp.querySelector('.bc-detail').hidden);
   check('표 헤더 선택 표시', q('#weeklyTable th[data-week="2026-11-23"]').classList.contains('sel'));
 
   /* 조닝별 성장 기여도 → 조닝 급증/하락 TOP 10 */
@@ -452,6 +502,15 @@ check('데모: 원인 추정 문장', dd && dd.summary.length >= 2 && dd.summary
       lq('#weekDrillTitle').textContent);
     const lItems = LD.querySelectorAll('#weekDrillUp .drill-item, #weekDrillDown .drill-item');
     check('공개 모드: 조닝 상품 목록', lItems.length > 0 && lItems.length <= 20, lItems.length);
+  }
+  const lItem = lq('#weekDrillUp .drill-item.clickable') || lq('#weekDrillDown .drill-item.clickable');
+  if (lItem) {
+    lclick(lItem);
+    const lBd = lItem.querySelector('.bc-detail');
+    check('공개 모드: 상품 클릭 → 바코드 상세', lBd && !lBd.hidden && /색상/.test(lBd.textContent) && /사이즈/.test(lBd.textContent),
+      lBd ? lBd.textContent.slice(0, 40) : '');
+  } else {
+    check('공개 모드: 상품 클릭 → 바코드 상세', false, '상품 항목 없음');
   }
   check('공개 모드: JS 오류 없음', liveErrors.length === 0, liveErrors.slice(0, 3).join(' | '));
   ldom.window.close();

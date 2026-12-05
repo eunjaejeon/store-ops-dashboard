@@ -5,7 +5,10 @@
   'use strict';
   var MS = global.MS = global.MS || {};
   var U = MS.WeeklyUI = {};
-  var state = { res: null, zoneFilter: 'all', catGender: '맨즈', selectedWeek: null, selectedZone: null, zoneChartInsts: {} };
+  var state = {
+    res: null, zoneFilter: 'all', catGender: '맨즈', selectedWeek: null, selectedZone: null,
+    zoneChartInsts: {}, detailSeq: 0, details: {}
+  };
 
   function $(id) { return document.getElementById(id); }
   function esc(s) {
@@ -38,6 +41,147 @@
     if (!id) return '';
     var z = res.zoneRows.filter(function (r) { return r.id === id; })[0];
     return z ? z.name : '';
+  }
+
+  /* ---------------- 바코드(색상·사이즈) 상세 ---------------- */
+  /* 리스트 항목 ↔ 상세 데이터 연결 — 클릭할 때 처음 계산한다 */
+  function regDetail(item, mode, drill) {
+    var id = 'bc' + (++state.detailSeq);
+    state.details[id] = { item: item, mode: mode, drill: drill };
+    return id;
+  }
+  function dataFor(ref, dir) {
+    if (!ref || !ref.item) return null;
+    if (ref.mode === 'drill' && ref.drill) return ref.drill.barcodes(ref.item, dir);
+    return state.res ? state.res.barcodes(ref.item, dir) : null;
+  }
+  /* 색상 → 점 색 (한눈에 구분) */
+  function colorDot(c) {
+    var s = String(c || '');
+    if (/블랙|black|차콜|워시드|먹\b/i.test(s)) return '#111111';
+    if (/화이트|white|아이보리|크림|에크루/i.test(s)) return '#f4f4ee';
+    if (/그레이|gray|grey|멜란지/i.test(s)) return '#9a9a94';
+    if (/브라운|brown|토프|모카|초코|카멜/i.test(s)) return '#8a6242';
+    if (/베이지|beige|샌드|오트|택|머쉬룸/i.test(s)) return '#c8b394';
+    if (/네이비|navy|인디고|indigo|블루|blue|스카이/i.test(s)) return '#2b4a8b';
+    if (/그린|green|카키|khaki|올리브|olive|민트|mint|세이지/i.test(s)) return '#3f7a52';
+    if (/레드|red|버건디|와인|체리|핑크|pink|로즈/i.test(s)) return '#c0392b';
+    if (/옐로우|yellow|버터|머스터드|레몬/i.test(s)) return '#d4a72c';
+    if (/퍼플|purple|라벤더|바이올렛|라일락|플럼/i.test(s)) return '#7a5cff';
+    if (/실버|silver|골드|gold|메탈/i.test(s)) return '#b9b9b2';
+    return '#c9c9c2';
+  }
+  function signOf(v) { return v > 0 ? '+' : v < 0 ? '−' : ''; }
+
+  function detailHtml(data, dir) {
+    if (!data || !data.rows.length) {
+      return '<p class="empty" style="padding:4px 2px 6px">이 상품의 바코드별 판매 기록이 없습니다.</p>';
+    }
+    var t = data.total;
+    var head = '<div class="bc-total">' +
+      '<b>바코드 ' + MS.num(t.barcodes) + '개 · 색상 ' + MS.num(t.colors) + '개</b> · ' +
+      '수량 <b>' + MS.num(t.qtyPrev) + ' → ' + MS.num(t.qtyNow) + '개</b> ' +
+      '<span class="' + cls(t.deltaQty) + '">(' + signOf(t.deltaQty) + MS.num(Math.abs(t.deltaQty)) + ')</span> · ' +
+      '매출 <b>' + won(t.revPrev) + ' → ' + won(t.revNow) + '</b> ' +
+      '<span class="' + cls(t.deltaRev) + '">(' + signOf(t.deltaRev) + won(Math.abs(t.deltaRev)) + ')</span>' +
+      (dir === 'down' ? ' · <b>수량이 가장 많이 줄어든 바코드부터</b>'
+        : dir === 'up' ? ' · <b>수량이 가장 많이 늘어난 바코드부터</b>' : '') +
+      '</div>';
+    var chips = '<button type="button" class="bc-chip all on" data-color="">전체 ' + MS.num(t.barcodes) + '</button>' +
+      data.colors.map(function (c) {
+        return '<button type="button" class="bc-chip" data-color="' + esc(c.color) + '">' +
+          '<i class="bc-dot" style="background:' + colorDot(c.color) + '"></i>' + esc(c.color) +
+          ' <b class="' + cls(c.deltaQty) + '">' + signOf(c.deltaQty) + MS.num(Math.abs(c.deltaQty)) + '</b>' +
+          '<span class="bc-n">' + MS.num(c.barcodes) + '종</span></button>';
+      }).join('');
+    var rows = data.rows.map(function (r) {
+      return '<tr data-color="' + esc(r.color) + '">' +
+        '<td class="l"><i class="bc-dot" style="background:' + colorDot(r.color) + '"></i>' + esc(r.color) + '</td>' +
+        '<td class="l">' + esc(r.size) + '</td>' +
+        '<td class="l bc-code">' + esc(r.code) + '</td>' +
+        '<td>' + MS.num(r.qtyPrev) + '</td>' +
+        '<td><b>' + MS.num(r.qtyNow) + '</b></td>' +
+        '<td class="' + cls(r.deltaQty) + '"><b>' + signOf(r.deltaQty) + MS.num(Math.abs(r.deltaQty)) + '</b></td>' +
+        '<td>' + won(r.revPrev) + '</td>' +
+        '<td>' + won(r.revNow) + '</td>' +
+        '<td class="' + cls(r.deltaRev) + '">' + signOf(r.deltaRev) + won(Math.abs(r.deltaRev)) + '</td>' +
+        '</tr>';
+    }).join('');
+    return head +
+      '<div class="bc-chips">' + chips + '</div>' +
+      '<div class="bc-wrap"><table class="bc-table"><thead><tr>' +
+      '<th class="l">색상</th><th class="l">사이즈</th><th class="l">스타일코드</th>' +
+      '<th>전주</th><th>당주</th><th>수량 증감</th><th>전주 매출</th><th>당주 매출</th><th>매출 증감</th>' +
+      '</tr></thead><tbody>' + rows + '</tbody></table></div>';
+  }
+
+  function bindChips(box) {
+    var chips = box.querySelectorAll('.bc-chip');
+    Array.prototype.forEach.call(chips, function (chip) {
+      chip.addEventListener('click', function () {
+        var color = chip.getAttribute('data-color') || '';
+        Array.prototype.forEach.call(chips, function (c) { c.classList.toggle('on', c === chip); });
+        Array.prototype.forEach.call(box.querySelectorAll('tbody tr'), function (tr) {
+          tr.hidden = !!color && tr.getAttribute('data-color') !== color;
+        });
+      });
+    });
+  }
+
+  /* 항목 클릭 → 바코드 상세 펼치기 / 접기 */
+  function toggleDetail(el) {
+    var ref = state.details[el.getAttribute('data-bc')];
+    if (!ref) return;
+    var dir = el.getAttribute('data-dir') || 'down';
+    var isRow = el.tagName === 'TR';
+    var host;
+    if (isRow) {
+      var next = el.nextElementSibling;
+      if (next && next.classList.contains('bc-line')) {
+        next.parentNode.removeChild(next);
+        el.classList.remove('open');
+        el.setAttribute('aria-expanded', 'false');
+        return;
+      }
+      var tr = document.createElement('tr');
+      tr.className = 'bc-line';
+      var td = document.createElement('td');
+      td.colSpan = el.children.length || 7;
+      tr.appendChild(td);
+      el.parentNode.insertBefore(tr, el.nextSibling);
+      host = td;
+    } else {
+      host = el.querySelector('.bc-detail');
+      if (!host) return;
+      if (!host.hidden) {
+        host.hidden = true;
+        el.classList.remove('open');
+        el.setAttribute('aria-expanded', 'false');
+        return;
+      }
+    }
+    host.innerHTML = '<div class="bc-detail-in">' + detailHtml(dataFor(ref, dir), dir) + '</div>';
+    host.hidden = false;
+    el.classList.add('open');
+    el.setAttribute('aria-expanded', 'true');
+    bindChips(host);
+  }
+
+  function bindDetailClicks(id) {
+    var box = $(id);
+    if (!box) return;
+    box.addEventListener('click', function (e) {
+      if (e.target.closest && (e.target.closest('.bc-detail') || e.target.closest('.bc-line'))) return;
+      var t = e.target.closest ? e.target.closest('[data-bc]') : null;
+      if (t) toggleDetail(t);
+    });
+    box.addEventListener('keydown', function (e) {
+      if (e.key !== 'Enter' && e.key !== ' ' && e.key !== 'Spacebar') return;
+      var t = e.target.closest ? e.target.closest('[data-bc]') : null;
+      if (!t) return;
+      e.preventDefault();
+      toggleDetail(t);
+    });
   }
 
   /* ---------------- 계산 ---------------- */
@@ -235,29 +379,39 @@
     if (x.stock == null) return '<span class="di-stock none">재고 미입력</span>';
     return '<span class="di-stock ' + x.stockState + '">' + esc(x.stockText) + '</span>';
   }
-  function drillList(list, dir, emptyText) {
+  function drillList(list, dir, emptyText, bcOf) {
     if (!list.length) return '<p class="empty">' + emptyText + '</p>';
     return list.map(function (x, i) {
       var sign = x.deltaRev >= 0 ? '+' : '−';
       var qtySign = x.deltaQty >= 0 ? '+' : '−';
-      return '<div class="drill-item ' + dir + '">' +
+      var id = bcOf ? bcOf(x) : '';
+      return '<div class="drill-item ' + dir + (id ? ' clickable' : '') + '"' +
+        (id ? ' data-bc="' + id + '" data-dir="' + dir + '" role="button" tabindex="0" aria-expanded="false"' : '') + '>' +
         '<div class="di-head"><span class="rank">' + (i + 1) + '</span><b>' + esc(x.name) + '</b>' +
+        (x.colorCount > 1 ? '<span class="di-colors">' + x.colorCount + '색</span>' : '') +
         '<span class="di-val ' + dir + '">' + sign + won(x.deltaRev) + '</span></div>' +
         '<div class="di-nums">전주 ' + won(x.revPrev) + ' → <b>금주 ' + won(x.revNow) + '</b> ' + rateTag(x) +
         ' · 수량 ' + MS.num(x.qtyPrev) + '→' + MS.num(x.qtyNow) + '개 (' + qtySign + MS.num(Math.abs(x.deltaQty)) + ')</div>' +
-        '<div class="di-meta">' + esc(x.code) + ' · ' + (x.zoneName ? esc(x.zoneName) : '조닝 미매칭') + ' · ' + stockBadge(x) + '</div>' +
+        '<div class="di-meta">' + esc(x.code) + ' · ' + (x.zoneName ? esc(x.zoneName) : '조닝 미매칭') + ' · ' + stockBadge(x) +
+        (id ? ' <span class="di-more">바코드 상세 ▾</span>' : '') + '</div>' +
+        (id ? '<div class="bc-detail" hidden></div>' : '') +
         '</div>';
     }).join('');
   }
-  function topList(list, total) {
+  function topList(list, total, bcOf) {
     if (!list.length) return '<p class="empty">이 주에 판매된 상품이 없습니다.</p>';
     return list.map(function (x, i) {
       var share = total ? x.revNow / total : 0;
-      return '<div class="drill-item top">' +
+      var id = bcOf ? bcOf(x) : '';
+      return '<div class="drill-item top' + (id ? ' clickable' : '') + '"' +
+        (id ? ' data-bc="' + id + '" data-dir="top" role="button" tabindex="0" aria-expanded="false"' : '') + '>' +
         '<div class="di-head"><span class="rank">' + (i + 1) + '</span><b>' + esc(x.name) + '</b>' +
+        (x.colorCount > 1 ? '<span class="di-colors">' + x.colorCount + '색</span>' : '') +
         '<span class="di-val">' + won(x.revNow) + '</span></div>' +
         '<div class="di-nums">' + MS.num(x.qtyNow) + '개 판매 · 이 주 구성비 <b>' + MS.pct(share, 1) + '</b></div>' +
-        '<div class="di-meta">' + esc(x.code) + ' · ' + (x.zoneName ? esc(x.zoneName) : '조닝 미매칭') + ' · ' + stockBadge(x) + '</div>' +
+        '<div class="di-meta">' + esc(x.code) + ' · ' + (x.zoneName ? esc(x.zoneName) : '조닝 미매칭') + ' · ' + stockBadge(x) +
+        (id ? ' <span class="di-more">바코드 상세 ▾</span>' : '') + '</div>' +
+        (id ? '<div class="bc-detail" hidden></div>' : '') +
         '</div>';
     }).join('');
   }
@@ -354,28 +508,30 @@
     var upCol = $('weekDrillUpCol'), downCol = $('weekDrillDownCol');
     var upTitle = $('weekDrillUpTitle'), downTitle = $('weekDrillDownTitle');
     if (upCol && upCol.parentNode) upCol.parentNode.classList.toggle('single', !pv);
+    /* 상품을 누르면 그 상품의 색상·사이즈(바코드)별 수량·매출 증감을 펼친다 */
+    var bcOf = function (x) { return regDetail(x, 'drill', d); };
     if (zone) {
       if (!pv) {
         if (upTitle) upTitle.innerHTML = '이 주 매출 상위 상품 <span class="cap" style="font-weight:400">' + esc(zone.name) + ' · 최대 10종</span>';
         if (downCol) downCol.hidden = true;
-        $('weekDrillUp').innerHTML = topList(zm.tops, zone.revNow);
+        $('weekDrillUp').innerHTML = topList(zm.tops, zone.revNow, bcOf);
       } else {
         if (upTitle) upTitle.innerHTML = esc(zone.name) + ' 급증 상품 TOP 10 <span class="cap" style="font-weight:400">증감액 순 · ' + Math.min(10, zm.upCount) + '종</span>';
         if (downTitle) downTitle.innerHTML = esc(zone.name) + ' 하락 상품 TOP 10 <span class="cap" style="font-weight:400">감소액 순 · ' + Math.min(10, zm.downCount) + '종</span>';
         if (downCol) downCol.hidden = false;
-        $('weekDrillUp').innerHTML = drillList(zm.up, 'up', '이 조닝에 전주보다 매출이 늘어난 상품이 없습니다.');
-        $('weekDrillDown').innerHTML = drillList(zm.down, 'down', '이 조닝에 전주보다 매출이 줄어든 상품이 없습니다.');
+        $('weekDrillUp').innerHTML = drillList(zm.up, 'up', '이 조닝에 전주보다 매출이 늘어난 상품이 없습니다.', bcOf);
+        $('weekDrillDown').innerHTML = drillList(zm.down, 'down', '이 조닝에 전주보다 매출이 줄어든 상품이 없습니다.', bcOf);
       }
     } else if (!pv) {
       if (upTitle) upTitle.innerHTML = '이 주 매출 상위 상품';
       if (downCol) downCol.hidden = true;
-      $('weekDrillUp').innerHTML = topList(d.tops, w.total);
+      $('weekDrillUp').innerHTML = topList(d.tops, w.total, bcOf);
     } else {
       if (upTitle) upTitle.innerHTML = '매출 상승 기여 상품 TOP <span class="cap" style="font-weight:400">증감액 순 · ' + Math.min(d.maxItems, d.upCount) + '종</span>';
       if (downTitle) downTitle.innerHTML = '매출 하락 영향 상품 TOP <span class="cap" style="font-weight:400">감소액 순 · ' + Math.min(d.maxItems, d.downCount) + '종</span>';
       if (downCol) downCol.hidden = false;
-      $('weekDrillUp').innerHTML = drillList(d.up, 'up', '전주보다 매출이 늘어난 상품이 없습니다.');
-      $('weekDrillDown').innerHTML = drillList(d.down, 'down', '전주보다 매출이 줄어든 상품이 없습니다.');
+      $('weekDrillUp').innerHTML = drillList(d.up, 'up', '전주보다 매출이 늘어난 상품이 없습니다.', bcOf);
+      $('weekDrillDown').innerHTML = drillList(d.down, 'down', '전주보다 매출이 줄어든 상품이 없습니다.', bcOf);
     }
 
     var foot;
@@ -390,6 +546,7 @@
     } else {
       foot = '비교할 전주가 없는 주차입니다. 해당 주 매출 상위 10종과 구성비를 표시합니다.';
     }
+    foot += ' 상품명은 색상을 뺀 기본 상품명이고, 같은 상품의 여러 색상은 합산했습니다. 상품을 누르면 색상·사이즈(바코드)별 수량·매출 증감이 열립니다.';
     $('weekDrillFoot').textContent = foot;
   }
 
@@ -610,7 +767,8 @@
   function renderMovers() {
     var res = state.res;
     var mv = res.movers;
-    $('moversCap').textContent = (mv.from || '—') + ' → ' + (mv.to || '—') + ' · 실결제금액 기준 · 조닝은 상품명 매칭 기준';
+    $('moversCap').textContent = (mv.from || '—') + ' → ' + (mv.to || '—') +
+      ' · 실결제금액 기준 · 색상 제외 상품명(같은 상품 여러 색상 합산) · 상품을 누르면 색상·사이즈별 상세';
     if (!mv.from) {
       var cap0 = $('moversCap');
       if (cap0) cap0.textContent = '완전한 2개 주차가 필요합니다.';
@@ -644,26 +802,31 @@
 
     /* 급증 상품 */
     var up = $('moversUp');
-    up.innerHTML = '';
-    if (!mv.up.length) up.innerHTML = '<p class="empty">매출이 증가한 상품이 없습니다.</p>';
-    mv.up.slice(0, 8).forEach(function (x, i) {
-      up.appendChild(el('div', 'mover',
+    up.innerHTML = !mv.up.length ? '<p class="empty">매출이 증가한 상품이 없습니다.</p>'
+      : mv.up.slice(0, 8).map(function (x, i) {
+      var id = regDetail(x, 'mover');
+      return '<div class="mover clickable" data-bc="' + id + '" data-dir="up" role="button" tabindex="0" aria-expanded="false">' +
         '<div class="mv-top"><span class="rank">' + (i + 1) + '</span><b>' + esc(x.name) + '</b>' +
+        (x.colorCount > 1 ? '<span class="di-colors">' + x.colorCount + '색</span>' : '') +
         '<span class="mv-val up">+' + man(x.deltaRev) + '만</span></div>' +
         '<div class="mv-meta">' + esc(x.code) + (x.zone ? ' · ' + esc(zoneName(res, x.zone)) : ' · 조닝 미매칭') +
         ' · ' + MS.num(x.qtyPrev) + '→' + MS.num(x.qtyNow) + '개' +
         ' · ' + (x.stock != null ? '재고 ' + MS.num(x.stock) + '개' : '재고 미입력') +
-        (x.isNew ? ' · <span class="tag green">신규</span>' : '') + '</div>'));
-    });
+        (x.isNew ? ' · <span class="tag green">신규</span>' : '') +
+        ' <span class="di-more">바코드 상세 ▾</span></div>' +
+        '<div class="bc-detail" hidden></div></div>';
+    }).join('');
 
-    /* 급락 상품 */
+    /* 급락 상품 — 행을 누르면 바로 아래에 바코드 상세가 열린다 */
     var head = '<thead><tr><th class="num">#</th><th>상품 · 품번</th><th>조닝</th><th class="num">전주→금주</th>' +
       '<th class="num">감소율</th><th class="num">재고 수량</th><th>확인 체크</th></tr></thead>';
     var body = '<tbody>';
     if (!mv.down.length) body += '<tr><td colspan="7" class="empty">전주 8개 이상 판매 후 50% 이상 감소한 상품이 없습니다.</td></tr>';
     mv.down.slice(0, 12).forEach(function (x, i) {
-      body += '<tr><td class="num sub">' + (i + 1) + '</td>' +
-        '<td><div class="nm">' + esc(x.name) + '</div><div class="sub">' + esc(x.code) + (x.tier ? ' · ' + esc(x.tier) : '') + '</div></td>' +
+      var id = regDetail(x, 'mover');
+      body += '<tr class="clickable" data-bc="' + id + '" data-dir="down" role="button" tabindex="0" aria-expanded="false"><td class="num sub">' + (i + 1) + '</td>' +
+        '<td><div class="nm">' + esc(x.name) + (x.colorCount > 1 ? ' <span class="di-colors">' + x.colorCount + '색</span>' : '') +
+        ' <span class="di-more">▾</span></div><div class="sub">' + esc(x.code) + (x.tier ? ' · ' + esc(x.tier) : '') + '</div></td>' +
         '<td class="sub">' + (x.zone ? esc(zoneName(res, x.zone)) : '—') + '</td>' +
         '<td class="num"><b>' + MS.num(x.qtyPrev) + '→' + MS.num(x.qtyNow) + '</b></td>' +
         '<td class="num down"><b>' + pct(x.declinePct) + '</b></td>' +
@@ -699,6 +862,8 @@
 
   /* ---------------- 이벤트 · 렌더 ---------------- */
   U.render = function () {
+    state.details = {};
+    state.detailSeq = 0;
     state.res = U.build();
     state.selectedWeek = null;
     state.selectedZone = null;
@@ -743,6 +908,9 @@
     });
     var close = $('weekDrillClose');
     if (close) close.addEventListener('click', function () { U.closeDrill(); });
+
+    /* 상품 클릭 → 색상·사이즈(바코드) 상세 */
+    ['weekDrillUp', 'weekDrillDown', 'moversUp', 'moversDown'].forEach(bindDetailClicks);
 
     /* 조닝 기여도 행 → 해당 조닝 급증/하락 TOP 10 */
     var zlist = $('weekDrillZoneList');

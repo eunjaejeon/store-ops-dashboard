@@ -63,7 +63,36 @@
   };
 
   /* ---------------- 조닝맵 매칭 ---------------- */
-  function norm(s) { return String(s == null ? '' : s).replace(/\s+/g, ''); }
+  function norm(s) { return String(s == null ? '' : s).replace(/\s+/g, '').toLowerCase(); }
+
+  /* ---------------- 상품명 정리 — 색상 제거 ----------------
+     판매 RAW 상품명은 '상품명 [색상]' 형태다. 화면에는 색상을 뺀 기본 상품명만 쓰고,
+     같은 기본 상품명의 여러 색상은 한 상품 행으로 묶는다. (매칭·집계는 스타일 단위 그대로) */
+  var COLOR_SUFFIX = /\s*\[([^\[\]]{1,24})\]\s*$/;
+  var COLOR_COUNT = /\s*\(\s*\d+\s*(?:colors?|컬러)\s*\)\s*$/i;
+  W.splitName = function (raw) {
+    var t = String(raw == null ? '' : raw).replace(/\s+/g, ' ').trim();
+    var color = '';
+    var m = COLOR_SUFFIX.exec(t);
+    if (m && m.index >= 2) {
+      color = m[1].trim();
+      t = t.slice(0, m.index).trim();
+    }
+    t = t.replace(COLOR_COUNT, '').trim();
+    return { name: t || String(raw == null ? '' : raw).trim(), color: color };
+  };
+  W.baseName = function (raw) { return W.splitName(raw).name; };
+
+  /* 옵션명 — 색상이 옵션에 들어간 경우(예: '01.블랙/실버^32')를 색상·사이즈로 나눈다 */
+  W.splitOption = function (opt) {
+    var o = String(opt == null ? '' : opt).replace(/\s+/g, ' ').trim();
+    var color = '';
+    var m = /^(.+?)\s*\^\s*(.*)$/.exec(o);
+    if (m) { color = m[1].trim(); o = m[2].trim(); }
+    color = color.replace(/^\d{1,2}\s*[.)]\s*/, '').trim();
+    var size = /^(F|OS)$/i.test(o) ? 'FREE' : o;
+    return { color: color, size: size || '단일' };
+  };
 
   /* 판매 상품명 → 조닝맵 존 (MS.Zoning 매처 위임)
      match(name, gender) → zoneId | null, matchDetail → {zone, quality, score} */
@@ -147,6 +176,30 @@
       };
     });
 
+    /* 색상 제거 상품 묶음 — 같은 기본 상품명(색상만 다른 것)은 한 상품으로 본다 */
+    var products = [], prodByKey = {}, styleProduct = [], styleColor = [];
+    for (var pmi = 0; pmi < styleMeta.length; pmi++) {
+      var cnm = W.splitName(styleMeta[pmi].name);
+      var pkey = norm(cnm.name) + '|' + styleMeta[pmi].group;
+      var pIdx = prodByKey[pkey];
+      if (pIdx == null) {
+        pIdx = prodByKey[pkey] = products.length;
+        products.push({
+          pi: pIdx, key: pkey, name: cnm.name || styleMeta[pmi].name,
+          styles: [], labels: [], codes: [], colorCount: 0,
+          group: styleMeta[pmi].group, category: styleMeta[pmi].category, catGroup: styleMeta[pmi].catGroup,
+          code: styleMeta[pmi].code, zone: null, zoneName: '', zoneCode: '',
+          stock: null, inQty: 0, inDate: '', tier: '', sellThrough: null
+        });
+      }
+      products[pIdx].styles.push(pmi);
+      if (cnm.color && products[pIdx].labels.indexOf(cnm.color) < 0) products[pIdx].labels.push(cnm.color);
+      styleColor[pmi] = cnm.color;
+      styleProduct[pmi] = pIdx;
+    }
+    var prodWeeks = products.map(function () { return []; });
+    var prodBars = products.map(function () { return {}; });
+
     /* 스타일 × 주차 매출/수량 */
     var styleWeeks = styles.map(function () { return []; });
     for (var r = 0; r < rows.length; r++) {
@@ -174,6 +227,143 @@
       if (!styleWeeks[row[3]][wi]) styleWeeks[row[3]][wi] = { rev: 0, qty: 0 };
       styleWeeks[row[3]][wi].rev += rev;
       styleWeeks[row[3]][wi].qty += qty;
+
+      /* 상품(색상 묶음) · 바코드(색상·사이즈) 단위 누적 */
+      var pRow = styleProduct[row[3]];
+      if (!prodWeeks[pRow][wi]) prodWeeks[pRow][wi] = { rev: 0, qty: 0 };
+      prodWeeks[pRow][wi].rev += rev;
+      prodWeeks[pRow][wi].qty += qty;
+      var op = W.splitOption(row[4]);
+      var bColor = op.color || styleColor[row[3]] || '색상 미기재';
+      var bKey = m.code + '|' + bColor + '|' + op.size;
+      var bStore = prodBars[pRow];
+      var bc = bStore[bKey];
+      if (!bc) bc = bStore[bKey] = { code: m.code, color: bColor, size: op.size, weeks: {} };
+      if (!bc.weeks[wi]) bc.weeks[wi] = { rev: 0, qty: 0 };
+      bc.weeks[wi].rev += rev;
+      bc.weeks[wi].qty += qty;
+    }
+
+    /* 상품 메타 마무리 — 대표 스타일(매출 최대)로 이름·조닝·분류를 정하고 재고는 합산 */
+    products.forEach(function (p) {
+      var bestSi = p.styles[0], bestRev = -1, firstZone = null;
+      var stock = null, inQty = 0, inDate = '', tier = '', sell = null;
+      p.styles.forEach(function (si) {
+        var sw = styleWeeks[si] || [];
+        var v = 0;
+        for (var k = 0; k < sw.length; k++) if (sw[k]) v += (sw[k].rev || 0);
+        if (v > bestRev) { bestRev = v; bestSi = si; }
+        var sm = styleMeta[si];
+        if (p.codes.indexOf(sm.code) < 0) p.codes.push(sm.code);
+        if (sm.zone && !firstZone) firstZone = sm;
+        var vmIt = vmByCode[sm.code];
+        if (!vmIt) return;
+        if (vmIt.stock != null && vmIt.stock !== '') stock = (stock == null ? 0 : stock) + (+vmIt.stock || 0);
+        if (vmIt.inQty) inQty += (+vmIt.inQty || 0);
+        if (vmIt.inDate && vmIt.inDate > inDate) inDate = vmIt.inDate;
+        if (vmIt.tier === 'HERO' || (!tier && vmIt.tier)) tier = vmIt.tier;
+        if (vmIt.sellThrough != null) sell = sell == null ? +vmIt.sellThrough : Math.max(sell, +vmIt.sellThrough);
+      });
+      var rep = styleMeta[bestSi];
+      var zsm = rep.zone ? rep : (firstZone || rep);
+      p.code = rep.code;
+      p.category = rep.category; p.catGroup = rep.catGroup; p.group = rep.group;
+      p.zone = zsm.zone || null;
+      if (p.zone && matcher.byId[p.zone]) {
+        p.zoneName = MS.Zoning ? MS.Zoning.label(matcher.byId[p.zone]) : (matcher.byId[p.zone].name || '');
+        p.zoneCode = MS.Zoning ? MS.Zoning.code(matcher.byId[p.zone]) : '';
+      }
+      p.stock = stock; p.inQty = inQty; p.inDate = inDate; p.tier = tier; p.sellThrough = sell;
+      var cset = {};
+      Object.keys(prodBars[p.pi]).forEach(function (k) { cset[prodBars[p.pi][k].color] = 1; });
+      p.colorCount = Object.keys(cset).length || p.labels.length;
+    });
+
+    /* 바코드(색상·사이즈·스타일코드) 단위 상세 — 해당 주 vs 직전 주.
+       하락은 수량이 가장 크게 줄어든 바코드부터, 상승은 가장 크게 늘어난 것부터. */
+    function barcodeRowsOf(pi, wi, prevWi, dir) {
+      var store = prodBars[pi] || {};
+      var list = [];
+      Object.keys(store).forEach(function (k) {
+        var b = store[k];
+        var now = (wi != null && b.weeks[wi]) || { rev: 0, qty: 0 };
+        var pv = (prevWi != null && b.weeks[prevWi]) || { rev: 0, qty: 0 };
+        if (!now.rev && !now.qty && !pv.rev && !pv.qty) return;
+        var row = {
+          code: b.code, color: b.color || '색상 미기재', size: b.size || '단일',
+          revPrev: pv.rev || 0, revNow: now.rev || 0, deltaRev: (now.rev || 0) - (pv.rev || 0),
+          qtyPrev: pv.qty || 0, qtyNow: now.qty || 0, deltaQty: (now.qty || 0) - (pv.qty || 0)
+        };
+        row.rate = row.revPrev ? row.deltaRev / Math.abs(row.revPrev) : null;
+        row.qtyRate = row.qtyPrev ? row.deltaQty / Math.abs(row.qtyPrev) : null;
+        list.push(row);
+      });
+      list.sort(function (a, b) {
+        if (dir === 'up') {
+          if (b.deltaQty !== a.deltaQty) return b.deltaQty - a.deltaQty;
+          return b.deltaRev - a.deltaRev;
+        }
+        if (dir === 'down') {
+          if (a.deltaQty !== b.deltaQty) return a.deltaQty - b.deltaQty;
+          return a.deltaRev - b.deltaRev;
+        }
+        return b.qtyNow - a.qtyNow;
+      });
+      var csum = {};
+      list.forEach(function (x) {
+        var c = csum[x.color];
+        if (!c) c = csum[x.color] = { color: x.color, qtyPrev: 0, qtyNow: 0, deltaQty: 0, revPrev: 0, revNow: 0, deltaRev: 0, barcodes: 0 };
+        c.qtyPrev += x.qtyPrev; c.qtyNow += x.qtyNow; c.deltaQty += x.deltaQty;
+        c.revPrev += x.revPrev; c.revNow += x.revNow; c.deltaRev += x.deltaRev;
+        c.barcodes++;
+      });
+      var colors = Object.keys(csum).map(function (k) { return csum[k]; });
+      colors.sort(function (a, b) {
+        if (dir === 'up') { if (b.deltaQty !== a.deltaQty) return b.deltaQty - a.deltaQty; return b.qtyNow - a.qtyNow; }
+        if (dir === 'down') { if (a.deltaQty !== b.deltaQty) return a.deltaQty - b.deltaQty; return a.qtyNow - b.qtyNow; }
+        return b.qtyNow - a.qtyNow;
+      });
+      var total = { qtyPrev: 0, qtyNow: 0, deltaQty: 0, revPrev: 0, revNow: 0, deltaRev: 0, barcodes: list.length, colors: colors.length };
+      list.forEach(function (x) {
+        total.qtyPrev += x.qtyPrev; total.qtyNow += x.qtyNow; total.deltaQty += x.deltaQty;
+        total.revPrev += x.revPrev; total.revNow += x.revNow; total.deltaRev += x.deltaRev;
+      });
+      return { rows: list, colors: colors, total: total };
+    }
+
+    /* 상품 1개 → 목록 항목. mode='drill' 이면 부분 주차 수량을 주간 환산해 재고 주수를 낸다 */
+    function productItem(pi, wi, prevWi, mode) {
+      var p = products[pi];
+      var now = (wi != null && prodWeeks[pi][wi]) || { rev: 0, qty: 0 };
+      var pv = (prevWi != null && prodWeeks[pi][prevWi]) || { rev: 0, qty: 0 };
+      var wk = wi != null ? weeks[wi] : null;
+      var qtyNow = now.qty || 0, qtyPrev = pv.qty || 0;
+      var stock = p.stock;
+      var weeklyQty = (mode === 'drill' && wk && wk.days) ? qtyNow * 7 / wk.days : qtyNow;
+      var cover;
+      if (mode === 'drill') cover = stock == null ? null : (stock <= 0 ? 0 : stock / Math.max(0.5, weeklyQty));
+      else cover = (stock != null && stock > 0) ? stock / Math.max(0.5, qtyNow) : null;
+      var st = W.stockState({ stock: stock, cover: cover });
+      var dRev = (now.rev || 0) - (pv.rev || 0), dQty = qtyNow - qtyPrev;
+      var it = {
+        pi: pi, si: p.styles[0], code: p.code, codes: p.codes.slice(),
+        name: p.name, colors: p.labels.slice(), colorCount: p.colorCount,
+        zone: p.zone, zoneName: p.zoneName, zoneCode: p.zoneCode,
+        group: p.group, category: p.category, catGroup: p.catGroup,
+        revPrev: pv.rev || 0, revNow: now.rev || 0, deltaRev: dRev,
+        rate: (pv.rev || 0) ? dRev / Math.abs(pv.rev) : null,
+        isNew: !(pv.rev || 0) && (now.rev || 0) > 0,
+        qtyPrev: qtyPrev, qtyNow: qtyNow, deltaQty: dQty,
+        qtyRate: qtyPrev ? dQty / Math.abs(qtyPrev) : null,
+        stock: stock, cover: cover, inQty: p.inQty || 0, inDate: p.inDate || '',
+        tier: p.tier || '', sellThrough: p.sellThrough,
+        stockState: st.key, stockLabel: st.label, stockText: st.text
+      };
+      it.cause = it.cover == null ? '재고 데이터 없음 — 실사 확인'
+        : it.cover < 2 ? '결품 위험 — 리필·사이즈 확인 우선'
+          : it.cover >= 8 ? '재고 충분 — 수요·전개 위치·행사 효과 확인'
+            : '재고 보통 — 사이즈 결품·전개 위치 확인';
+      return it;
     }
 
     /* 파생 지표 — 전주 비교는 ‘완전한 주차’끼리만 한다 (월초·월말 부분 주차 제외) */
@@ -257,48 +447,32 @@
     }).filter(function (z) { return z.total !== 0; });
     zoneRows.sort(function (x, y) { return y.total - x.total; });
 
-    /* 전주 대비 상품 이동 (WoW movers) */
+    /* 전주 대비 상품 이동 (WoW movers) — 색상은 빼고 상품 단위로 묶는다 */
     var up = [], down = [], fade = [];
+    var completeIdx = complete.map(function (w) { return weeks.indexOf(w); });
     if (latest && prev) {
-      for (var si = 0; si < styles.length; si++) {
-        var sm = styleMeta[si];
-        var sw = styleWeeks[si] || [];
-        var now = sw[latestIdx] || { rev: 0, qty: 0 };
-        var pv = sw[prevIdx] || { rev: 0, qty: 0 };
-        if (!now.rev && !now.qty && !pv.rev && !pv.qty) continue;
-        var vmIt = vmByCode[sm.code] || {};
-        var base = {
-          si: si, code: sm.code, name: sm.name, zone: sm.zone,
-          category: sm.category, catGroup: sm.catGroup, group: sm.group,
-          revNow: now.rev, revPrev: pv.rev, qtyNow: now.qty, qtyPrev: pv.qty,
-          deltaRev: now.rev - pv.rev, deltaQty: now.qty - pv.qty,
-          tier: vmIt.tier || '', stock: vmIt.stock != null ? vmIt.stock : null, inQty: vmIt.inQty || 0,
-          inDate: vmIt.inDate || '', sellThrough: vmIt.sellThrough != null ? vmIt.sellThrough : null,
-          isNew: !pv.rev && !!now.rev
-        };
-        base.cover = base.stock > 0 ? base.stock / Math.max(0.5, now.qty) : null;
-        base.cause = base.cover == null ? '재고 데이터 없음 — 실사 확인'
-          : base.cover < 2 ? '결품 위험 — 리필·사이즈 확인 우선'
-            : base.cover >= 8 ? '재고 충분 — 수요·전개 위치·행사 효과 확인'
-              : '재고 보통 — 사이즈 결품·전개 위치 확인';
+      products.forEach(function (p) {
+        var base = productItem(p.pi, latestIdx, prevIdx, 'mover');
+        if (!base.revNow && !base.qtyNow && !base.revPrev && !base.qtyPrev) return;
         if (base.deltaRev > 0) up.push(base);
-        if (pv.qty >= 8 && now.qty <= pv.qty * 0.5) {
-          base.declinePct = (now.qty - pv.qty) / Math.abs(pv.qty);
+        if (base.qtyPrev >= 8 && base.qtyNow <= base.qtyPrev * 0.5) {
+          base.declinePct = (base.qtyNow - base.qtyPrev) / Math.abs(base.qtyPrev);
           down.push(base);
         }
         /* 3주 연속 감소 + 최근 수량이 초반의 60% 미만 */
-        var seq = complete.map(function (w) { return (styleWeeks[si][weeks.indexOf(w)] || { qty: 0 }).qty; });
+        var seq = completeIdx.map(function (wi2) { return (prodWeeks[p.pi][wi2] || { qty: 0 }).qty; });
         if (seq.length >= 3) {
           var n = seq.length;
           var falling = seq[n - 1] < seq[n - 2] && seq[n - 2] < seq[n - 3];
           var totalQty = seq.reduce(function (s, v) { return s + v; }, 0);
           if (falling && totalQty >= 10 && seq[n - 1] < seq[0] * 0.6) {
-            base.seq = seq;
-            base.declineTotal = seq[0] - seq[n - 1];
-            fade.push(base);
+            var fIt = productItem(p.pi, latestIdx, prevIdx, 'mover');
+            fIt.seq = seq;
+            fIt.declineTotal = seq[0] - seq[n - 1];
+            fade.push(fIt);
           }
         }
-      }
+      });
     }
     up.sort(function (x, y) { return y.deltaRev - x.deltaRev; });
     down.sort(function (x, y) { return (y.qtyPrev - y.qtyNow) - (x.qtyPrev - x.qtyNow); });
@@ -318,36 +492,13 @@
       return z.gender === '남성' ? '맨즈' : z.gender === '우먼' ? '우먼즈' : '공용';
     }
     function buildDrill(w, wi, pv) {
+      /* 목록은 색상을 뺀 상품 단위 · 같은 상품의 여러 색상은 합산한다 */
       var items = [];
-      for (var di = 0; di < styles.length; di++) {
-        var sm = styleMeta[di];
-        var sw = styleWeeks[di] || [];
-        var now = sw[wi] || { rev: 0, qty: 0 };
-        var before = pv ? (sw[wi - 1] || { rev: 0, qty: 0 }) : { rev: 0, qty: 0 };
-        if (!now.rev && !now.qty && !before.rev && !before.qty) continue;
-        var vmIt = vmByCode[sm.code] || {};
-        var stock = vmIt.stock != null && vmIt.stock !== '' ? +vmIt.stock : null;
-        var qtyNow = now.qty || 0;
-        /* 부분 주차(1~6일)는 주간 환산 수량으로 재고 주수를 계산한다 */
-        var weeklyQty = w.days ? qtyNow * 7 / w.days : qtyNow;
-        var cover = stock == null ? null : (stock <= 0 ? 0 : stock / Math.max(0.5, weeklyQty));
-        var st = W.stockState({ stock: stock, cover: cover });
-        var dRev = (now.rev || 0) - (before.rev || 0);
-        var dQty = qtyNow - (before.qty || 0);
-        items.push({
-          code: sm.code, name: sm.name, zone: sm.zone,
-          zoneName: sm.zone && matcher.byId[sm.zone] ? (MS.Zoning ? MS.Zoning.label(matcher.byId[sm.zone]) : '') : '',
-          zoneCode: sm.zone && matcher.byId[sm.zone] ? (MS.Zoning ? MS.Zoning.code(matcher.byId[sm.zone]) : '') : '',
-          group: sm.group, category: sm.category, catGroup: sm.catGroup,
-          revPrev: before.rev || 0, revNow: now.rev || 0, deltaRev: dRev,
-          rate: before.rev ? dRev / Math.abs(before.rev) : null,
-          isNew: !(before.rev || 0) && (now.rev || 0) > 0,
-          qtyPrev: before.qty || 0, qtyNow: qtyNow, deltaQty: dQty,
-          qtyRate: before.qty ? dQty / Math.abs(before.qty) : null,
-          stock: stock, cover: cover, inQty: vmIt.inQty || 0,
-          stockState: st.key, stockLabel: st.label, stockText: st.text
-        });
-      }
+      products.forEach(function (p) {
+        var it = productItem(p.pi, wi, pv ? wi - 1 : null, 'drill');
+        if (!it.revNow && !it.qtyNow && !it.revPrev && !it.qtyPrev) return;
+        items.push(it);
+      });
       var upAll = items.filter(function (x) { return x.deltaRev > 0; }
       ).sort(function (a, b) { return b.deltaRev - a.deltaRev; });
       var downAll = items.filter(function (x) { return x.deltaRev < 0; }
@@ -356,17 +507,33 @@
       var negSum = downAll.reduce(function (s, x) { return s + x.deltaRev; }, 0);
       var tops = items.slice().sort(function (a, b) { return b.revNow - a.revNow; }).slice(0, 10);
 
-      var zmap = {};
-      items.forEach(function (it) {
-        var key = it.zone || '_none';
-        var z = zmap[key];
+      /* 조닝·상품군 합계는 스타일 단위로 계산한다 — 색상 묶음과 무관하게 기존 조닝 수치 유지 */
+      var zmap = {}, cmap = {};
+      for (var zi2 = 0; zi2 < styles.length; zi2++) {
+        var smz = styleMeta[zi2];
+        var swz = styleWeeks[zi2] || [];
+        var nz = swz[wi] || { rev: 0, qty: 0 };
+        var pzz = pv ? (swz[wi - 1] || { rev: 0, qty: 0 }) : { rev: 0, qty: 0 };
+        if (!nz.rev && !nz.qty && !pzz.rev && !pzz.qty) continue;
+        var key0 = smz.zone || '_none';
+        var z = zmap[key0];
         if (!z) {
-          z = zmap[key] = {
-            id: it.zone, name: it.zoneName || '조닝 미매칭', code: it.zoneCode || '',
-            gender: zoneGenderOf(it.zone), revPrev: 0, revNow: 0, delta: 0, items: 0
+          z = zmap[key0] = {
+            id: smz.zone, name: smz.zone && matcher.byId[smz.zone]
+              ? (MS.Zoning ? MS.Zoning.label(matcher.byId[smz.zone]) : '') : '조닝 미매칭',
+            code: smz.zone && matcher.byId[smz.zone] ? (MS.Zoning ? MS.Zoning.code(matcher.byId[smz.zone]) : '') : '',
+            gender: zoneGenderOf(smz.zone), revPrev: 0, revNow: 0, delta: 0, items: 0
           };
         }
-        z.revPrev += it.revPrev; z.revNow += it.revNow; z.delta += it.deltaRev; z.items++;
+        z.revPrev += pzz.rev || 0; z.revNow += nz.rev || 0; z.delta += (nz.rev || 0) - (pzz.rev || 0);
+        var c0 = cmap[smz.catGroup];
+        if (!c0) c0 = cmap[smz.catGroup] = { name: smz.catGroup, revPrev: 0, revNow: 0, delta: 0 };
+        c0.revPrev += pzz.rev || 0; c0.revNow += nz.rev || 0; c0.delta += (nz.rev || 0) - (pzz.rev || 0);
+      }
+      /* 조닝별 상품 종수는 화면 목록과 같은 상품(색상 묶음) 단위 */
+      items.forEach(function (it) {
+        var k1 = it.zone || '_none';
+        if (zmap[k1]) zmap[k1].items++;
       });
       var zones = Object.keys(zmap).map(function (k) { return zmap[k]; }
       ).sort(function (a, b) { return b.delta - a.delta; });
@@ -412,12 +579,6 @@
         };
       });
 
-      var cmap = {};
-      items.forEach(function (it) {
-        var c = cmap[it.catGroup];
-        if (!c) c = cmap[it.catGroup] = { name: it.catGroup, revPrev: 0, revNow: 0, delta: 0 };
-        c.revPrev += it.revPrev; c.revNow += it.revNow; c.delta += it.deltaRev;
-      });
       var cats = Object.keys(cmap).map(function (k) { return cmap[k]; }
       ).sort(function (a, b) { return Math.abs(b.delta) - Math.abs(a.delta); });
       cats.forEach(function (c) { c.rate = c.revPrev ? c.delta / c.revPrev : null; });
@@ -445,7 +606,11 @@
         up: pv ? upAll.slice(0, DRILL_MAX) : [], down: pv ? downAll.slice(0, DRILL_MAX) : [],
         upCount: pv ? upAll.length : 0, downCount: pv ? downAll.length : 0,
         posSum: posSum, negSum: negSum, zonePos: zonePos, zoneNeg: zoneNeg,
-        unmatched: unmatched, tops: tops, maxItems: DRILL_MAX
+        unmatched: unmatched, tops: tops, maxItems: DRILL_MAX,
+        /* 상품 클릭 → 바코드(색상·사이즈·스타일코드) 단위 상세 */
+        barcodes: function (item, dir) {
+          return barcodeRowsOf(item.pi, wi, pv ? wi - 1 : null, dir);
+        }
       };
       d.summary = drillSummary(d);
       return d;
@@ -463,29 +628,14 @@
     });
     /* 판매량 기준 상위 상품도 조닝별로 모은다 */
     if (latest) {
-      for (var s2 = 0; s2 < styles.length; s2++) {
-        var sm2 = styleMeta[s2];
-        if (!sm2.zone) continue;
-        var sw2 = styleWeeks[s2] || [];
-        var now2 = sw2[latestIdx];
-        if (!now2 || !now2.qty) continue;
-        var arr = zoneItems[sm2.zone] = zoneItems[sm2.zone] || [];
-        if (!arr.some(function (x) { return x.si === s2; })) {
-          var vm2 = vmByCode[sm2.code] || {};
-          arr.push({
-            si: s2, code: sm2.code, name: sm2.name, zone: sm2.zone, category: sm2.category,
-            catGroup: sm2.catGroup, group: sm2.group,
-            revNow: now2.rev, revPrev: (sw2[prevIdx] || { rev: 0 }).rev,
-            qtyNow: now2.qty, qtyPrev: (sw2[prevIdx] || { qty: 0 }).qty,
-            deltaRev: now2.rev - (sw2[prevIdx] || { rev: 0 }).rev,
-            deltaQty: now2.qty - (sw2[prevIdx] || { qty: 0 }).qty,
-            tier: vm2.tier || '', stock: vm2.stock != null ? vm2.stock : null, inQty: vm2.inQty || 0,
-            inDate: vm2.inDate || '', sellThrough: vm2.sellThrough != null ? vm2.sellThrough : null,
-            cover: vm2.stock > 0 ? vm2.stock / Math.max(0.5, now2.qty) : null,
-            isNew: false
-          });
-        }
-      }
+      products.forEach(function (p) {
+        if (!p.zone) return;
+        var arr = zoneItems[p.zone] = zoneItems[p.zone] || [];
+        if (arr.some(function (x) { return x.pi === p.pi; })) return;
+        var it = productItem(p.pi, latestIdx, prevIdx, 'mover');
+        if (!it.qtyNow) return;
+        arr.push(it);
+      });
     }
     Object.keys(zoneItems).forEach(function (z) {
       zoneItems[z].sort(function (x, y) { return y.revNow - x.revNow; });
@@ -535,6 +685,17 @@
       zoneGroups: byGroup,
       zoneItems: zoneItems,
       drilldowns: drilldowns,
+      /* 색상 제거 상품 묶음 — 화면·검증용 목록 */
+      products: products.map(function (p) {
+        return {
+          pi: p.pi, name: p.name, code: p.code, codes: p.codes.slice(), colors: p.labels.slice(),
+          colorCount: p.colorCount, styles: p.styles.length, zone: p.zone, zoneName: p.zoneName
+        };
+      }),
+      /* 급증·하락 목록(WoW Movers) 상품 클릭 → 바코드 단위 상세 */
+      barcodes: function (item, dir) {
+        return barcodeRowsOf(item.pi, latestIdx, prevIdx, dir);
+      },
       movers: {
         from: prev ? prev.label : '', to: latest ? latest.label : '',
         zoneGrowth: zoneGrowth,

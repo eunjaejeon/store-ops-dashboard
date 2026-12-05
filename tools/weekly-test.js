@@ -67,11 +67,47 @@ check('모호·미등록 구분', res.meta.ambiguous > 0 && res.meta.notInMap > 
 
 check('조닝 성장 기여 3개 이상', res.movers.zoneGrowth.filter(z => z.delta > 0).length >= 3);
 check('급증 상품 존재', res.movers.up.length >= 3, res.movers.up.length);
-const down1 = res.movers.down.filter(x => x.code === 'MMDDJAZ01')[0];
-check('급락 대표 품번 MMDDJAZ01', down1 && down1.qtyPrev === 56 && down1.qtyNow === 16,
-  down1 ? down1.qtyPrev + '→' + down1.qtyNow : '없음');
+check('급증·급락 상품명에 색상 없음', res.movers.up.concat(res.movers.down)
+  .every(x => !/\[[^\[\]]{1,24}\]\s*$/.test(x.name)),
+  res.movers.up.slice(0, 2).map(x => x.name).join(' / '));
+const down1 = res.movers.down[0];
+check('급락 대표 상품(색상 합산 수량)', down1 && down1.code === 'MWFUTBZ03' &&
+  down1.qtyPrev === 54 && down1.qtyNow === 21,
+  down1 ? down1.name + ' ' + down1.qtyPrev + '→' + down1.qtyNow : '없음');
 check('급락 확인 체크 문구', down1 && !!down1.cause, down1 ? down1.cause : '');
 check('3주 연속 둔화 산출', res.movers.fade.length >= 1, res.movers.fade.length);
+
+/* 색상 제거 묶음 — 같은 품번의 여러 색상은 상품 1개 */
+const mdz = res.products.filter(x => x.code === 'MMDDJAZ01')[0];
+check('같은 품번 10색 → 상품 1개', mdz && mdz.styles === 10 && mdz.colorCount === 10 &&
+  mdz.name === '[시티 레저] 후디드 라이트 다운 재킷', mdz && mdz.name + ' · ' + mdz.styles + '스타일');
+const d23 = res.drilldowns['2026-11-23'];
+const mdzItem = d23.down.filter(x => x.pi === mdz.pi)[0];
+check('드릴 하락 목록도 색상 합산', mdzItem && mdzItem.qtyPrev === 99 && mdzItem.qtyNow === 80,
+  mdzItem ? mdzItem.qtyPrev + '→' + mdzItem.qtyNow : '없음');
+check('상품별 증감 합 = 주 전체 증감액', Object.keys(res.drilldowns).every(k => {
+  const dd = res.drilldowns[k];
+  return !dd.hasPrev || Math.abs(dd.posSum + dd.negSum - dd.total.delta) < 1;
+}));
+
+/* 바코드(색상·사이즈·스타일코드) 단위 상세 */
+const bc = d23.barcodes(mdzItem, 'down');
+check('바코드 상세 존재', bc.rows.length > 0 && bc.colors.length === 10,
+  bc.rows.length + '개 바코드 · ' + bc.colors.length + '색');
+check('바코드 행에 색상·사이즈·스타일코드', bc.rows.every(r => r.color && r.size && r.code === 'MMDDJAZ01'),
+  bc.rows.slice(0, 3).map(r => r.color + ' ' + r.size).join(' / '));
+check('바코드 수량 합 = 상품 수량', bc.total.qtyPrev === mdzItem.qtyPrev && bc.total.qtyNow === mdzItem.qtyNow,
+  bc.total.qtyPrev + '→' + bc.total.qtyNow);
+check('바코드 매출 합 = 상품 매출', Math.abs(bc.total.revPrev - mdzItem.revPrev) < 1 &&
+  Math.abs(bc.total.revNow - mdzItem.revNow) < 1);
+check('하락 상세는 수량 감소 큰 순', bc.rows.every((r, i) => i === 0 || bc.rows[i - 1].deltaQty <= r.deltaQty),
+  bc.rows.slice(0, 3).map(r => r.color + ' ' + r.size + ' ' + r.deltaQty).join(' / '));
+check('색상 소계 합 = 전체', bc.colors.reduce((s, c) => s + c.qtyNow, 0) === bc.total.qtyNow &&
+  bc.colors.reduce((s, c) => s + c.barcodes, 0) === bc.rows.length);
+const bcUp = res.barcodes(res.movers.up[0], 'up');
+check('상승 상세는 수량 증가 큰 순', bcUp.rows.length > 0 &&
+  bcUp.rows.every((r, i) => i === 0 || bcUp.rows[i - 1].deltaQty >= r.deltaQty),
+  bcUp.rows.slice(0, 2).map(r => r.color + ' ' + r.size + ' ' + r.deltaQty).join(' / '));
 
 const pr = MS.Weekly.priorities(res);
 check('우선순위 1·2·3순위', pr.length === 3 && pr[0].rank === 1 && pr[2].rank === 3, pr.map(t => t.label).join(' '));
