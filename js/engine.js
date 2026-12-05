@@ -140,6 +140,20 @@
     return '기타';
   };
 
+  /* Tax-Free 여부 — 'Y'(외국인·택스프리 환급) / 'N'(국내 회원) / ''(미기재)
+     · 판매 RAW 의 'tax-free 여부' 컬럼 값은 'Y'/'N' 문자열이다.
+     · 예전 9요소 행처럼 값이 없으면 ''(미기재)로 두고 집계에서 제외한다. */
+  MS.taxFreeOf = function (v) {
+    if (v == null || v === '') return '';
+    if (typeof v === 'number') return v === 1 ? 'Y' : v === 0 ? 'N' : '';
+    if (typeof v === 'boolean') return v ? 'Y' : 'N';
+    var s = String(v).trim().toUpperCase();
+    if (!s) return '';
+    if (s === 'Y' || s === '1' || s === 'T' || s === 'TRUE' || s === 'YES' || s === '예' || s === '면세' || s === '외국인') return 'Y';
+    if (s === 'N' || s === '0' || s === 'F' || s === 'FALSE' || s === 'NO' || s === '아니오' || s === '국내') return 'N';
+    return '';
+  };
+
   /* ------------------------------------------------------------------
      2. 입력 → 데이터셋
      ------------------------------------------------------------------ */
@@ -155,7 +169,8 @@
     qty: ['판매수량', '수량', 'qty'],
     amount: ['판매금액', '금액', '판매가'],
     paid: ['실결제금액', '실결제', '결제금액', '매출'],
-    normal: ['정상가 합산', '정상가합산', '정상가', '정상금액']
+    normal: ['정상가 합산', '정상가합산', '정상가', '정상금액'],
+    taxFree: ['tax-free 여부', 'taxfree', 'tax-free', 'tax free', '택스프리', '택스프리여부', '면세여부', '면세 여부']
   };
 
   function findHeader(matrix) {
@@ -242,7 +257,7 @@
     if (map.date == null || map.name == null) throw new Error('판매일자 / 상품명 열을 찾지 못했습니다.');
 
     var days = [], dayIdx = {}, receipts = {}, receiptCount = 0, styles = [], styleIdx = {}, rows = [];
-    var refundCount = 0;
+    var refundCount = 0, taxFreeRows = 0;
 
     for (var r = hr + 1; r < matrix.length; r++) {
       var row = matrix[r];
@@ -275,7 +290,10 @@
       if (kind.indexOf('환불') >= 0 || kind.indexOf('반품') >= 0) refundCount++;
       if (!qty && !paid) continue;
 
-      rows.push([dayIdx[day], hour, receipts[rkey], styleIdx[sk], opt, qty, amount, paid, normal]);
+      var tf = map.taxFree != null ? MS.taxFreeOf(row[map.taxFree]) : '';
+      if (tf) taxFreeRows++;
+
+      rows.push([dayIdx[day], hour, receipts[rkey], styleIdx[sk], opt, qty, amount, paid, normal, tf]);
     }
 
     if (!rows.length) throw new Error('판매 데이터 행을 읽지 못했습니다.');
@@ -294,6 +312,8 @@
       receipts: receiptCount,
       styles: styles.length,
       refundRows: refundCount,
+      hasTaxFree: map.taxFree != null,
+      taxFreeRows: taxFreeRows,
       generatedAt: new Date().toISOString().slice(0, 16).replace('T', ' ')
     };
     return { meta: metaOut, days: nd, styles: styles, rows: rows };
@@ -302,7 +322,19 @@
   MS.fromSeed = function (seed) {
     var meta = JSON.parse(JSON.stringify(seed.meta));
     meta.refundRows = seed.rows.filter(function (r) { return r[5] < 0; }).length;
-    return { meta: meta, days: seed.days.slice(), styles: seed.styles, rows: seed.rows };
+    /* 예전 9요소 시드도 그대로 읽는다 — tax-free 값이 없으면 ''(미기재) */
+    var tfRows = 0;
+    var rows = seed.rows.map(function (r) {
+      if (r.length > 9 && (r[9] === 'Y' || r[9] === 'N')) { tfRows++; return r; }
+      var c = r.slice(0, 9);
+      var tf = MS.taxFreeOf(r[9]);
+      if (tf) tfRows++;
+      c.push(tf);
+      return c;
+    });
+    if (meta.hasTaxFree == null) meta.hasTaxFree = tfRows > 0;
+    if (meta.taxFreeRows == null) meta.taxFreeRows = tfRows;
+    return { meta: meta, days: seed.days.slice(), styles: seed.styles, rows: rows };
   };
 
   function nowStamp() {
@@ -376,7 +408,7 @@
         if (si == null) continue;
         var rk = date + '#' + (row[2] == null ? '' : row[2]);
         if (recIdx[rk] == null) recIdx[rk] = recCount++;
-        rows.push([di, row[1], recIdx[rk], si, row[4], row[5], row[6], row[7], row[8]]);
+        rows.push([di, row[1], recIdx[rk], si, row[4], row[5], row[6], row[7], row[8], MS.taxFreeOf(row[9])]);
       }
     }
     addRows(bDays, kept, bMap);
@@ -415,9 +447,10 @@
     if (info.uploads.length > 400) info.uploads = info.uploads.slice(-400);
     info.replaced = replaced.slice();
 
-    var refundRows = 0;
+    var refundRows = 0, tfRows = 0;
     for (var q = 0; q < rows.length; q++) {
       if ((rows[q][5] || 0) < 0 || (rows[q][7] || 0) < 0) refundRows++;
+      if (rows[q][9] === 'Y' || rows[q][9] === 'N') tfRows++;
     }
 
     metaOut.source = '판매 RAW 누적 · 업로드 ' + info.uploads.length + '회' +
@@ -428,6 +461,8 @@
     metaOut.receipts = recCount;
     metaOut.styles = styles.length;
     metaOut.refundRows = refundRows;
+    metaOut.hasTaxFree = tfRows > 0;
+    metaOut.taxFreeRows = tfRows;
     metaOut.generatedAt = at;
     metaOut.isUserUpload = true;
     metaOut.merge = info;
@@ -841,6 +876,173 @@
     var colorTotal = colorList.reduce(function (s, c) { return s + c.qty; }, 0) || 1;
     colorList.forEach(function (c) { c.share = c.qty / colorTotal; });
 
+    /* ------------------------------------------------------------------
+       국내(Tax-Free N) vs 외국인(Tax-Free Y) 분포
+       · 전체 / 맨즈(무신사 스탠다드) / 우먼즈(무신사 스탠다드 우먼) 별
+         수량·매출 비중과 사이즈·컬러 분포 TOP
+       · tax-free 값이 없는 데이터(예전 시드·컬럼 없는 파일)는 available=false
+       ------------------------------------------------------------------ */
+    var TF_GROUPS = [
+      { key: 'all', label: '전체' },
+      { key: 'men', label: '맨즈' },
+      { key: 'women', label: '우먼즈' }
+    ];
+    var SIZE_ORDER = ['XS', 'S', 'M', 'L', 'XL', '2XL', '3XL', 'FREE', '허리 24–28', '허리 29–32', '허리 33+', '가슴 90–95', '가슴 100–105', '가슴 110+', '미기재', '기타'];
+
+    function tfNewBucket() { return { qty: 0, revenue: 0, size: {}, color: {} }; }
+    function tfGroupOf(g) { return g === '우먼' ? 'women' : (g === '맨·공용' ? 'men' : null); }
+
+    var tfAgg = {};
+    TF_GROUPS.forEach(function (g) { tfAgg[g.key] = { N: tfNewBucket(), Y: tfNewBucket() }; });
+    var tfUnknown = { qty: 0, revenue: 0, rows: 0 };
+    for (var t = 0; t < recs.length; t++) {
+      var trow = recs[t];
+      var tfk = MS.taxFreeOf(trow[9]);
+      if (!tfk) {
+        tfUnknown.qty += trow[5] || 0;
+        tfUnknown.revenue += trow[7] || 0;
+        tfUnknown.rows++;
+        continue;
+      }
+      var tsi = trow[3];
+      var tg = tfGroupOf(styleGen[tsi]);
+      var posQty = Math.max(0, trow[5] || 0);
+      var buckets = [tfAgg.all[tfk]];
+      if (tg) buckets.push(tfAgg[tg][tfk]);
+      for (var bi = 0; bi < buckets.length; bi++) {
+        var bk = buckets[bi];
+        bk.qty += trow[5] || 0;
+        bk.revenue += trow[7] || 0;
+        if (posQty) {
+          var szk = MS.sizeOf(trow[4]).key;
+          bk.size[szk] = (bk.size[szk] || 0) + posQty;
+          var clk = MS.colorOf(styles[tsi][1]);
+          bk.color[clk] = (bk.color[clk] || 0) + posQty;
+        }
+      }
+    }
+
+    function tfSum(obj) {
+      var s = 0;
+      Object.keys(obj || {}).forEach(function (k) { s += obj[k]; });
+      return s;
+    }
+    /* 국내·외국인 두 분포를 같은 키 축으로 맞춘다 — share 는 각 집단 안에서의 비율 */
+    function tfDist(nMap, yMap, order) {
+      var keys = [], seen = {};
+      (order || []).forEach(function (k) {
+        if ((nMap[k] || 0) + (yMap[k] || 0) > 0 && !seen[k]) { seen[k] = 1; keys.push(k); }
+      });
+      var rest = [];
+      Object.keys(nMap).concat(Object.keys(yMap)).forEach(function (k) {
+        if (seen[k] || (nMap[k] || 0) + (yMap[k] || 0) <= 0) return;
+        seen[k] = 1; rest.push(k);
+      });
+      rest.sort(function (a, b) {
+        return ((yMap[b] || 0) + (nMap[b] || 0)) - ((yMap[a] || 0) + (nMap[a] || 0));
+      });
+      keys = keys.concat(rest);
+      var nTot = tfSum(nMap), yTot = tfSum(yMap);
+      return keys.map(function (k) {
+        return {
+          key: k,
+          nQty: nMap[k] || 0, yQty: yMap[k] || 0,
+          nShare: nTot ? (nMap[k] || 0) / nTot : 0,
+          yShare: yTot ? (yMap[k] || 0) / yTot : 0
+        };
+      });
+    }
+    function tfTopColor(map) {
+      var best = null;
+      Object.keys(map).forEach(function (k) {
+        if (k === '기타' || k === '미기재') return;
+        if (!best || map[k] > map[best]) best = k;
+      });
+      if (!best) return null;
+      var tot = tfSum(map) || 1;
+      return { name: best, qty: map[best], share: map[best] / tot };
+    }
+    function tfShareOf(part, whole) { return whole > 0 ? part / whole : 0; }
+
+    function tfSegment(g) {
+      var A = tfAgg[g.key], N = A.N, Y = A.Y;
+      var qN = N.qty || 0, qY = Y.qty || 0, qTot = qN + qY;
+      var rN = N.revenue || 0, rY = Y.revenue || 0, rTot = rN + rY;
+      var nSizeTot = tfSum(N.size), ySizeTot = tfSum(Y.size);
+      var bigN = 0, bigY = 0;
+      ['XL', '2XL', '3XL'].forEach(function (k) { bigN += N.size[k] || 0; bigY += Y.size[k] || 0; });
+      return {
+        key: g.key,
+        label: g.label,
+        qty: { n: qN, y: qY, total: qTot, nShare: tfShareOf(qN, qTot), yShare: tfShareOf(qY, qTot) },
+        revenue: { n: rN, y: rY, total: rTot, nShare: tfShareOf(rN, rTot), yShare: tfShareOf(rY, rTot) },
+        sizes: tfDist(N.size, Y.size, SIZE_ORDER),
+        colors: tfDist(N.color, Y.color, null).slice(0, 12),
+        topColor: { n: tfTopColor(N.color), y: tfTopColor(Y.color) },
+        big: {
+          label: 'XL·2XL·3XL',
+          nShare: tfShareOf(bigN, nSizeTot), yShare: tfShareOf(bigY, ySizeTot)
+        }
+      };
+    }
+
+    var tfGroups = {};
+    TF_GROUPS.forEach(function (g) { tfGroups[g.key] = tfSegment(g); });
+    var tfAvailable = (tfGroups.all.qty.n + tfGroups.all.qty.y) > 0;
+    var tfInsights = [];
+    if (!tfAvailable) {
+      tfInsights.push('이 판매 데이터에는 tax-free 여부 값이 없어 국내·외국인 분포를 계산할 수 없습니다. 판매 RAW에 ‘tax-free 여부’ 열이 있으면 다시 올렸을 때 자동으로 표시됩니다.');
+    } else {
+      var tfA = tfGroups.all, tfM = tfGroups.men, tfW = tfGroups.women;
+      tfInsights.push('전체 판매수량의 ' + MS.pct(tfA.qty.yShare, 1) + '가 택스프리(외국인) 구매입니다 — 매출 비중은 ' +
+        MS.pct(tfA.revenue.yShare, 1) + (tfA.revenue.yShare > tfA.qty.yShare ? '로 수량 비중보다 높습니다.' : '입니다.'));
+
+      if (tfM.qty.total > 0 && tfW.qty.total > 0) {
+        var hiG = tfW.qty.yShare >= tfM.qty.yShare ? tfW : tfM;
+        var loG = hiG === tfW ? tfM : tfW;
+        var gap = Math.abs(tfW.qty.yShare - tfM.qty.yShare) * 100;
+        if (gap >= 0.5) {
+          tfInsights.push(hiG.label + ' 택스프리 비중이 ' + MS.pct(hiG.qty.yShare, 1) + '로 ' + loG.label + ' ' +
+            MS.pct(loG.qty.yShare, 1) + '보다 ' + gap.toFixed(1) + '%p 높습니다.');
+        }
+      }
+
+      var bigCase = null;
+      [tfM, tfW].forEach(function (s) {
+        if (s.qty.total < 30) return;
+        var d = (s.big.nShare - s.big.yShare) * 100;
+        if (!bigCase || Math.abs(d) > Math.abs(bigCase.d)) bigCase = { s: s, d: d };
+      });
+      if (bigCase && Math.abs(bigCase.d) >= 1) {
+        var bs = bigCase.s;
+        tfInsights.push(bs.label + ' ' + bs.big.label + ' 비중은 국내 ' + MS.pct(bs.big.nShare, 1) + ' vs 택스프리 ' +
+          MS.pct(bs.big.yShare, 1) + '로 ' + (bigCase.d > 0 ? '국내가 ' : '택스프리가 ') +
+          Math.abs(bigCase.d).toFixed(1) + '%p 높습니다.');
+      }
+
+      var colorCase = tfW.qty.total >= 30 ? tfW : (tfM.qty.total >= 30 ? tfM : null);
+      if (colorCase) {
+        var cn = colorCase.topColor.n, cy = colorCase.topColor.y;
+        if (cn && cy) {
+          if (cn.name !== cy.name) {
+            tfInsights.push(colorCase.label + ' 1위 색은 국내 ' + cn.name + ' ' + MS.pct(cn.share, 1) + ', 택스프리 ' +
+              cy.name + ' ' + MS.pct(cy.share, 1) + '로 다릅니다.');
+          } else {
+            tfInsights.push(colorCase.label + ' 1위 색은 국내·택스프리 모두 ' + cn.name + '(국내 ' + MS.pct(cn.share, 1) +
+              ' vs 택스프리 ' + MS.pct(cy.share, 1) + ')입니다.');
+          }
+        }
+      }
+    }
+
+    var tfOut = {
+      available: tfAvailable,
+      order: ['all', 'men', 'women'],
+      groups: tfGroups,
+      missing: { rows: tfUnknown.rows, qty: tfUnknown.qty, revenue: tfUnknown.revenue },
+      insights: tfInsights
+    };
+
     var discKeys = ['정가', '~10%', '10~20%', '20~30%', '30%+'];
     var discSeg = discKeys.map(function (k) {
       var d = discountBucket[k] || { count: 0, revenue: 0 };
@@ -921,6 +1123,7 @@
         etc: sizeRows(sizeX, null).slice(0, 8)
       },
       color: colorList,
+      taxFree: tfOut,
       discount: { segments: discSeg, avgRate: kpiOut.discountRate },
       topStyles: topStyles,
       basket: basket,

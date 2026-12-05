@@ -69,6 +69,13 @@ waitReady().then(() => {
   check('상위 상품 재고 수량', /재고|미입력/.test(q('#topTable').textContent) && /재고/.test(q('#topTable thead').textContent), '');
   check('데이터 정보', qa('#dataList .row').length >= 6);
 
+  // 국내 vs 택스프리 분포
+  check('택스프리 카드', !!q('#taxFreeCard') && /국내 회원/.test(q('#tfSplit').textContent));
+  check('택스프리 전체·맨즈·우먼즈', qa('#tfSplit .tf-crow').length === 3);
+  check('택스프리 사이즈 막대', qa('#tfSize .tf-row').length >= 5, qa('#tfSize .tf-row').length);
+  check('택스프리 컬러 막대', qa('#tfColor .tf-row').length >= 3, qa('#tfColor .tf-row').length);
+  check('택스프리 자동 요약', /택스프리/.test(q('#tfInsight').innerHTML) && qa('#tfInsight li').length >= 2);
+
   // 주간 조닝 추이
   check('주간 추이 4행(전체·맨즈·우먼즈·기타)', qa('#weeklyTable tbody tr').length === 4, qa('#weeklyTable tbody tr').length);
   check('주간 주차 4개 + 전주비', qa('#weeklyTable thead th').length === 6, qa('#weeklyTable thead th').length);

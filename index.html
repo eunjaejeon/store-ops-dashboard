@@ -8,7 +8,7 @@
 <meta name="description" content="무신사스탠다드 성수이로점 주간 조닝 추이·매출 분석 대시보드와 WWS/DWS 스케줄 자동화, 차주 레이아웃 도구" />
 <link rel="preconnect" href="https://cdn.jsdelivr.net" />
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" />
-<link rel="stylesheet" href="css/styles.css?v=20261205r" />
+<link rel="stylesheet" href="css/styles.css?v=20261205t" />
 </head>
 <body>
 
@@ -259,6 +259,35 @@
               <div class="legend" id="basketDist"></div>
             </div>
           </div>
+        </section>
+
+        <!-- ===== 국내 vs 택스프리 분포 ===== -->
+        <section class="card" id="taxFreeCard">
+          <header class="card-head">
+            <div>
+              <h3>국내 vs 택스프리 분포</h3>
+              <p class="cap" id="tfCap">Tax-Free N 국내회원 vs Tax-Free Y 외국인 · 판매수량 기준</p>
+            </div>
+            <div class="seg" id="tfSeg" role="group" aria-label="국내·택스프리 비교 범위">
+              <button type="button" data-tf="all" class="on" aria-pressed="true">전체</button>
+              <button type="button" data-tf="men" aria-pressed="false">맨즈</button>
+              <button type="button" data-tf="women" aria-pressed="false">우먼즈</button>
+            </div>
+          </header>
+          <div id="tfSplit"></div>
+          <div class="grid grid-2" style="gap:22px;margin-top:18px">
+            <div>
+              <h4 class="cap" style="font-weight:700;color:var(--ink);margin-bottom:8px">사이즈 분포 TOP
+                <span class="tf-legend"><i class="n"></i>국내<i class="y"></i>택스프리</span></h4>
+              <div id="tfSize"></div>
+            </div>
+            <div>
+              <h4 class="cap" style="font-weight:700;color:var(--ink);margin-bottom:8px">컬러 분포 TOP
+                <span class="tf-legend"><i class="n"></i>국내<i class="y"></i>택스프리</span></h4>
+              <div id="tfColor"></div>
+            </div>
+          </div>
+          <div id="tfInsight"></div>
         </section>
 
         <section class="card">
@@ -642,28 +671,28 @@
 <script src="vendor/chart.umd.min.js"></script>
 <script src="vendor/xlsx.full.min.js"></script>
 <!-- 공개 데이터 (조닝맵·도면) -->
-<script src="data/zoning-seed.js?v=20261205r"></script>
-<script src="data/floorplan-data.js?v=20261205r"></script>
+<script src="data/zoning-seed.js?v=20261205t"></script>
+<script src="data/floorplan-data.js?v=20261205t"></script>
 <!-- 잠금 해제 전에는 데모가 기본값입니다. 실데이터는 data/encrypted-bundle.json 을
      비밀번호로 풀어 js/auth-lock.js 가 넣습니다. -->
-<script src="data/demo/store-demo.js?v=20261205r"></script>
-<script src="data/demo/sales-demo.js?v=20261205r"></script>
-<script src="data/demo/vm-demo.js?v=20261205r"></script>
-<script src="data/demo/zoning-demo.js?v=20261205r"></script>
-<script src="data/demo/floorplan-demo.js?v=20261205r"></script>
-<script src="js/store-config.js?v=20261205r"></script>
-<script src="js/engine.js?v=20261205r"></script>
-<script src="js/recommend.js?v=20261205r"></script>
-<script src="js/schedule-logic.js?v=20261205r"></script>
-<script src="js/zoning.js?v=20261205r"></script>
-<script src="js/floorplan.js?v=20261205r"></script>
-<script src="js/vm.js?v=20261205r"></script>
-<script src="js/weekly.js?v=20261205r"></script>
-<script src="js/dashboard.js?v=20261205r"></script>
-<script src="js/schedule-ui.js?v=20261205r"></script>
-<script src="js/vm-ui.js?v=20261205r"></script>
-<script src="js/weekly-ui.js?v=20261205r"></script>
-<script src="js/auth-lock.js?v=20261205r"></script>
-<script src="js/app.js?v=20261205r"></script>
+<script src="data/demo/store-demo.js?v=20261205t"></script>
+<script src="data/demo/sales-demo.js?v=20261205t"></script>
+<script src="data/demo/vm-demo.js?v=20261205t"></script>
+<script src="data/demo/zoning-demo.js?v=20261205t"></script>
+<script src="data/demo/floorplan-demo.js?v=20261205t"></script>
+<script src="js/store-config.js?v=20261205t"></script>
+<script src="js/engine.js?v=20261205t"></script>
+<script src="js/recommend.js?v=20261205t"></script>
+<script src="js/schedule-logic.js?v=20261205t"></script>
+<script src="js/zoning.js?v=20261205t"></script>
+<script src="js/floorplan.js?v=20261205t"></script>
+<script src="js/vm.js?v=20261205t"></script>
+<script src="js/weekly.js?v=20261205t"></script>
+<script src="js/dashboard.js?v=20261205t"></script>
+<script src="js/schedule-ui.js?v=20261205t"></script>
+<script src="js/vm-ui.js?v=20261205t"></script>
+<script src="js/weekly-ui.js?v=20261205t"></script>
+<script src="js/auth-lock.js?v=20261205t"></script>
+<script src="js/app.js?v=20261205t"></script>
 </body>
 </html>

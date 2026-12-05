@@ -65,15 +65,24 @@ for di, day in enumerate(DAYS):
             normal = st[3]
             rate = random.choice([0, 0, 0.1, 0.2, 0.3])
             paid = round(normal * (1 - rate))
-            rows.append([di, hour, receipt_no, si, random.choice(['S', 'M', 'L', 'XL']), qty,
-                         paid, paid, normal])
+            # tax-free 여부 — 우먼즈는 외국인 비중이 높고, 맨즈는 국내 비중이 높게(가상)
+            is_women = '우먼' in st[2]
+            tax_free = 'Y' if random.random() < (0.55 if is_women else 0.32) else 'N'
+            if is_women:
+                size = random.choices(['XS', 'S', 'M', 'L'],
+                                      weights=[13, 26, 26, 17] if tax_free == 'N' else [9, 24, 27, 18], k=1)[0]
+            else:
+                size = random.choices(['S', 'M', 'L', 'XL', '2XL'],
+                                      weights=[2, 20, 20, 17, 10] if tax_free == 'N' else [2, 23, 21, 14, 6], k=1)[0]
+            rows.append([di, hour, receipt_no, si, size, qty,
+                         paid, paid, normal, tax_free])
 
 # 전주 대비 급락 상품이 보이도록 한 상품은 11/16주에만 몰아 판매한다 (가상 연출).
 drop_day = DAYS.index('2026-11-18')
 for k in range(90):
     receipt_no += 1
     st = styles[0]
-    rows.append([drop_day, 15, receipt_no, 0, 'M', 1, st[3], st[3], st[3]])
+    rows.append([drop_day, 15, receipt_no, 0, 'M', 1, st[3], st[3], st[3], 'N' if k % 3 else 'Y'])
 
 seed = {
     'meta': {
@@ -82,6 +91,7 @@ seed = {
         'store': '데모 매장',
         'period': {'from': DAYS[0], 'to': DAYS[-1]},
         'days': len(DAYS), 'rows': len(rows), 'receipts': receipt_no, 'styles': len(styles),
+        'hasTaxFree': True, 'taxFreeRows': len(rows),
         'generatedAt': datetime.datetime.now().strftime('%Y-%m-%d %H:%M')
     },
     'days': DAYS,

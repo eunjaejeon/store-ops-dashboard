@@ -7,7 +7,7 @@
   var D = MS.Dashboard = {};
 
   var PALETTE = ['#111111', '#3f3f3c', '#6d6d68', '#95958f', '#bcbcb5', '#d8d8d1', '#1f4fd8', '#d2292b', '#a9690a', '#1d6b46'];
-  var state = { ds: null, a: null, recs: [], charts: {}, dailyMode: 'revenue', topMode: 'qty',
+  var state = { ds: null, a: null, recs: [], charts: {}, dailyMode: 'revenue', topMode: 'qty', tfSeg: 'all',
     origin: 'seed', fileName: null, loadToken: 0 };
   /* 선택한 카테고리 조합 키('아우터|팬츠') — 상세 상품군 패널 */
   var selectedCat = null;
@@ -307,6 +307,108 @@
     }
   }
 
+  /* ---------------- 국내(N) vs 택스프리(Y) 분포 ---------------- */
+  function tfNumPct(v) { return MS.pct(v, 1); }
+
+  function tfDistRows(rows, canonical) {
+    var list = (rows || []).filter(function (r) { return r.nQty + r.yQty > 0; });
+    if (!list.length) return '';
+    /* 사이즈는 XS→3XL→FREE 순서를 지켜 눈으로 비교하기 쉽게 하고,
+       컬러는 판매량 많은 순으로 보여 준다. */
+    var top = canonical
+      ? list.slice(0, 8)
+      : list.slice().sort(function (a, b) { return (b.nQty + b.yQty) - (a.nQty + a.yQty); }).slice(0, 8);
+    var max = 0.0001;
+    top.forEach(function (r) { max = Math.max(max, r.nShare, r.yShare); });
+    return top.map(function (r) {
+      var title = '국내 ' + MS.num(r.nQty) + '개 · 택스프리 ' + MS.num(r.yQty) + '개';
+      return '<div class="tf-row" title="' + esc(title) + '">' +
+        '<span class="tf-k">' + esc(r.key) + '</span>' +
+        '<div class="tf-b">' +
+          '<div class="tf-l"><i class="n" style="width:' + (r.nShare / max * 100).toFixed(1) + '%"></i><b>' + tfNumPct(r.nShare) + '</b></div>' +
+          '<div class="tf-l"><i class="y" style="width:' + (r.yShare / max * 100).toFixed(1) + '%"></i><b>' + tfNumPct(r.yShare) + '</b></div>' +
+        '</div></div>';
+    }).join('');
+  }
+
+  function renderTaxFree() {
+    var box = $('tfSplit');
+    if (!box) return;
+    var tf = state.a && state.a.taxFree;
+    var seg = $('tfSeg'), cap = $('tfCap');
+    var sizeBox = $('tfSize'), colorBox = $('tfColor'), insBox = $('tfInsight');
+
+    function syncSeg() {
+      if (!seg) return;
+      [].forEach.call(seg.children, function (b) {
+        if (b.classList) b.classList.toggle('on', b.dataset.tf === state.tfSeg);
+      });
+    }
+
+    if (!tf || !tf.available) {
+      if (cap) cap.textContent = 'tax-free 여부 값 없음 — 판매 RAW에 ‘tax-free 여부’ 열이 있어야 표시됩니다';
+      box.innerHTML = '<p class="empty">이 데이터에는 국내·외국인을 나눌 tax-free 값이 없습니다. 판매 RAW에 ‘tax-free 여부’ 열이 있으면 다시 올렸을 때 자동으로 표시됩니다.</p>';
+      if (sizeBox) sizeBox.innerHTML = '';
+      if (colorBox) colorBox.innerHTML = '';
+      if (insBox) insBox.innerHTML = '';
+      syncSeg();
+      return;
+    }
+
+    var G = tf.groups, order = tf.order || ['all', 'men', 'women'];
+    if (!G[state.tfSeg]) state.tfSeg = 'all';
+    var A = G.all;
+    var miss = tf.missing || { rows: 0, qty: 0 };
+    if (cap) {
+      cap.textContent = 'Tax-Free N 국내회원 vs Tax-Free Y 외국인 · 판매수량 기준' +
+        (miss.rows ? ' · 값 없는 ' + MS.num(miss.rows) + '행(' + MS.num(miss.qty) + '개) 제외' : '');
+    }
+
+    var hero =
+      '<div class="tf-hero">' +
+        '<div class="tf-side n">' +
+          '<span class="k">국내 회원 <em>Tax-Free N</em></span>' +
+          '<b>' + MS.num(A.qty.n) + '<small>개</small></b>' +
+          '<span class="s">매출 ' + MS.wonShort(A.revenue.n) + '원 · 수량 ' + tfNumPct(A.qty.nShare) + '</span>' +
+        '</div>' +
+        '<div class="tf-vs">vs</div>' +
+        '<div class="tf-side y">' +
+          '<span class="k">택스프리 외국인 <em>Tax-Free Y</em></span>' +
+          '<b>' + MS.num(A.qty.y) + '<small>개</small></b>' +
+          '<span class="s">매출 ' + MS.wonShort(A.revenue.y) + '원 · 수량 ' + tfNumPct(A.qty.yShare) + '</span>' +
+        '</div>' +
+      '</div>' +
+      '<div class="tf-stack" role="img" aria-label="국내 ' + tfNumPct(A.qty.nShare) + ' 대 택스프리 ' + tfNumPct(A.qty.yShare) + '">' +
+        '<i class="n" style="width:' + (A.qty.nShare * 100).toFixed(1) + '%"><span>' + tfNumPct(A.qty.nShare) + '</span></i>' +
+        '<i class="y" style="width:' + (A.qty.yShare * 100).toFixed(1) + '%"><span>' + tfNumPct(A.qty.yShare) + '</span></i>' +
+      '</div>';
+
+    hero += '<div class="tf-compare">' + order.map(function (k) {
+      var s = G[k];
+      if (!s) return '';
+      var on = k === state.tfSeg;
+      return '<button type="button" class="tf-crow' + (on ? ' on' : '') + '" data-tf="' + k + '" aria-pressed="' + (on ? 'true' : 'false') + '">' +
+        '<span class="tf-crow-k">' + s.label + '</span>' +
+        '<span class="tf-crow-bar"><i class="n" style="width:' + (s.qty.nShare * 100).toFixed(1) + '%"></i><i class="y" style="width:' + (s.qty.yShare * 100).toFixed(1) + '%"></i></span>' +
+        '<span class="tf-crow-v"><b>국내 ' + tfNumPct(s.qty.nShare) + '</b><b class="y">택스프리 ' + tfNumPct(s.qty.yShare) + '</b></span>' +
+      '</button>';
+    }).join('') + '</div>';
+
+    box.innerHTML = hero;
+
+    var s = G[state.tfSeg];
+    var sizeHtml = tfDistRows(s.sizes, true);
+    if (sizeBox) sizeBox.innerHTML = sizeHtml || '<p class="empty">사이즈 데이터가 없습니다.</p>';
+    var colorHtml = tfDistRows(s.colors, false);
+    if (colorBox) colorBox.innerHTML = colorHtml || '<p class="empty">컬러 데이터가 없습니다.</p>';
+
+    if (insBox) {
+      var list = (tf.insights || []).map(function (t) { return '<li>' + esc(t) + '</li>'; }).join('');
+      insBox.innerHTML = list ? '<div class="tf-ins"><b>자동 요약</b><ul>' + list + '</ul></div>' : '';
+    }
+    syncSeg();
+  }
+
   function renderBasket() {
     var a = state.a;
     var b = a.basket;
@@ -588,6 +690,7 @@
     renderCategory();
     renderSize();
     renderColor();
+    renderTaxFree();
     renderDiscount();
     renderBasket();
     renderPairs();
@@ -848,6 +951,16 @@
       $('dailyCap').textContent = state.dailyMode === 'revenue' ? '실결제 금액 / 7일 평균' : state.dailyMode === 'receipts' ? '영수증 건수 / 7일 평균' : '객단가 / 7일 평균';
       renderDaily();
     });
+
+    var tfCard = $('taxFreeCard');
+    if (tfCard) {
+      tfCard.addEventListener('click', function (e) {
+        var b = e.target.closest ? e.target.closest('button[data-tf]') : null;
+        if (!b || !b.dataset.tf || b.dataset.tf === state.tfSeg) return;
+        state.tfSeg = b.dataset.tf;
+        renderTaxFree();
+      });
+    }
 
     var top = $('topMode');
     top.addEventListener('click', function (e) {

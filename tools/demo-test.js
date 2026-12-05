@@ -49,6 +49,10 @@ wait().then(() => {
   check('데모 조닝 추이', qa('#zoneWeeklyTable tbody tr').length >= 5, qa('#zoneWeeklyTable tbody tr').length);
   check('데모 급락 상품', qa('#moversDown tbody tr').length >= 1, qa('#moversDown tbody tr').length);
   check('데모 보고 요약', /주간 매출 요약/.test(q('#vmReport').textContent));
+  check('데모 국내 vs 택스프리', qa('#tfSplit .tf-crow').length === 3 && qa('#tfSplit .tf-side').length === 2);
+  check('데모 택스프리 사이즈·컬러', qa('#tfSize .tf-row').length >= 3 && qa('#tfColor .tf-row').length >= 3,
+    qa('#tfSize .tf-row').length + '/' + qa('#tfColor .tf-row').length);
+  check('데모 택스프리 자동 요약', qa('#tfInsight li').length >= 2, qa('#tfInsight li').length);
 
   const vmBtn = document.querySelector('.nav button[data-tab="vm"]');
   vmBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));

@@ -126,6 +126,7 @@ node tools/build_encrypted_bundle.mjs
 ### 2. 고객 · 동반구매
 - **차트** — 일별 추이(7일 평균), 요일별 평균, 시간대별, 카테고리 구성
 - **고객 구매 특징** — 사이즈·컬러 분포, 할인 구간, 영수증 구성
+- **국내 vs 택스프리 분포** — 판매 RAW의 `tax-free 여부`(`Y` 외국인·택스프리 / `N` 국내 회원)로 나눠 전체·맨즈·우먼즈의 수량·매출 비중과 사이즈·컬러 분포 TOP를 나란히 비교합니다. 전체·맨즈·우먼즈를 눌러 범위를 바꾸면 사이즈·컬러 막대가 바로 갱신되고, 외국인 비중이 높은 라인·사이즈 차이·1위 색 차이를 데이터에서 자동 요약합니다. `tax-free 여부` 열이 없는 파일이나 예전 시드(9요소 행)는 안내 문구로 대체됩니다.
 - **동반구매** — 영수증번호 기준 상품 조합 TOP, 카테고리 조합 TOP (건수·동반율·리프트)
   - **카테고리 조합 클릭 → 상세 상품군 조합 TOP 30** — `아우터 + 팬츠` 같은 행을 누르면 그 조합이 나온 영수증 안에서 함께 팔린 **상품명 쌍**을 동반 건수·조합 내 비중·카테고리·조닝 존과 함께 최대 30개까지 표로 펼칩니다. 다시 누르거나 `닫기`로 접습니다.
 - **레이아웃 · 진열 추천** — 데이터에서 자동 생성되는 6개 카드(인접 진열·세트·사이즈·컬러·시간대)
@@ -227,6 +228,7 @@ seongsuiro-system/
   tools/persist-test.js  판매 RAW IndexedDB 저장·복원·초기화 테스트
   tools/pairdetail-test.js 카테고리 조합 → 상세 상품군 TOP 30 테스트
   tools/merge-test.js   판매 RAW 날짜별 누적·같은 날짜 교체·새로고침 유지 테스트
+  tools/taxfree-test.js 국내 vs 택스프리 파싱·집계·하위 호환·화면 전환 테스트
   tools/inbound-test.js 입고·재고 파일 파싱 테스트
   tools/lock-test.js    잠금·복호화·데모·저장본 분리 테스트
   tools/lib/test-html.js 테스트용 — index.html 에 로컬 실데이터 스크립트 주입
@@ -285,6 +287,7 @@ node tools/floorplan-test.js # 도면 구역·행잉/폴딩 전개 추천
 node tools/inbound-test.js  # 드라이브 입고정보 형식 파싱
 node tools/persist-test.js  # 판매 RAW 브라우저 저장(IndexedDB)·새로고침 복원·초기화
 node tools/merge-test.js    # 판매 RAW 날짜별 누적·같은 날짜 재업로드 시 교체
+node tools/taxfree-test.js  # 국내 vs 택스프리 파싱·집계·9요소 하위 호환·전체/맨즈/우먼즈 UI
 node tools/pairdetail-test.js # 카테고리 조합 → 상세 상품군조합 TOP 30 (엔진·클릭UI·공개 상태)
 node tools/lock-test.js     # 번들 위생·Node↔브라우저 복호화·오답 차단·데모·저장본 분리
 ```

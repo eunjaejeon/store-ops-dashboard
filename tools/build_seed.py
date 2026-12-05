@@ -14,19 +14,61 @@ SRC = sys.argv[1] if len(sys.argv) > 1 else 'work/shinsang_fresh.xlsx'
 OUT = sys.argv[2] if len(sys.argv) > 2 else 'seongsuiro-system/data/sales-seed.js'
 
 wb = openpyxl.load_workbook(SRC, read_only=True, data_only=True)
-ws = wb['판매 RAW']
+
+
+def pick_sheet(wb):
+    """'판매 RAW' 시트를 고른다 — '11월 판매 RAW' 처럼 앞에 기간이 붙어도 찾는다."""
+    names = list(wb.sheetnames)
+    if '판매 RAW' in names:
+        return wb['판매 RAW']
+    for nm in names:
+        if nm.strip().upper().endswith('판매 RAW'):
+            return wb[nm]
+    for nm in names:
+        if '판매 RAW' in nm:
+            return wb[nm]
+    raise SystemExit('판매 RAW 시트를 찾지 못했습니다: ' + ', '.join(names))
+
+
+ws = pick_sheet(wb)
 it = ws.iter_rows(values_only=True)
 header = [str(h).strip() if h is not None else '' for h in next(it)]
 ix = {h: i for i, h in enumerate(header)}
 
+
+def find_col(candidates):
+    for c in candidates:
+        for h, i in ix.items():
+            if h.strip().lower() == c.lower():
+                return i
+    for c in candidates:
+        for h, i in ix.items():
+            if c.lower() in h.strip().lower():
+                return i
+    return None
+
+
 def s(v):
     return '' if v is None else str(v).strip()
+
+# tax-free 여부 — 'Y'(외국인·택스프리) / 'N'(국내 회원). 열이 없으면 10번째 값을 비운다.
+TF_IX = find_col(['tax-free 여부', 'taxfree', 'tax-free', 'tax free', '택스프리', '면세여부', '면세 여부'])
+
+
+def tax_free(v):
+    t = s(v).upper()
+    if t in ('Y', '1', 'T', 'TRUE', 'YES', '예', '면세', '외국인'):
+        return 'Y'
+    if t in ('N', '0', 'F', 'FALSE', 'NO', '아니오', '국내'):
+        return 'N'
+    return ''
 
 days, day_idx = [], {}
 receipt_idx = {}
 styles, style_idx = [], {}
 rows = []
 brands = []
+tax_free_rows = 0
 
 for r in it:
     d = r[ix['판매일자']]
@@ -66,12 +108,17 @@ for r in it:
     else:
         opt = s(opt)
 
+    tf = tax_free(r[TF_IX]) if TF_IX is not None else ''
+    if tf:
+        tax_free_rows += 1
+
     rows.append([
         di, hour, ri, si, opt,
         r[ix['판매수량']] or 0,
         r[ix['판매금액']] or 0,
         r[ix['실결제금액']] or 0,
         r[ix['정상가 합산']] or 0,
+        tf,
     ])
 
 payload = {
@@ -84,6 +131,8 @@ payload = {
         'rows': len(rows),
         'receipts': len(receipt_idx),
         'styles': len(styles),
+        'hasTaxFree': TF_IX is not None,
+        'taxFreeRows': tax_free_rows,
         'generatedAt': datetime.datetime.now().strftime('%Y-%m-%d %H:%M'),
     },
     'days': days,
@@ -99,4 +148,5 @@ with open(OUT, 'w', encoding='utf-8') as f:
 
 print('days', len(days), days[0], '~', days[-1])
 print('rows', len(rows), 'receipts', len(receipt_idx), 'styles', len(styles))
+print('tax-free rows', tax_free_rows, '(column', ('tax-free' if TF_IX is not None else 'none') + ')')
 print('bytes', len(js.encode('utf-8')))
