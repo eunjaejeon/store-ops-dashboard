@@ -54,9 +54,8 @@
   }
   MS.showTab = switchTab;
 
-  document.addEventListener('DOMContentLoaded', function () {
-    toastWrap = document.getElementById('toastWrap');
-
+  /* 앱 초기화 — 잠금 해제(또는 데모 선택) 뒤에 한 번 실행된다 */
+  function bootApp() {
     document.querySelectorAll('.nav button').forEach(function (b) {
       b.addEventListener('click', function () { switchTab(b.dataset.tab); });
     });
@@ -106,5 +105,19 @@
     try { last = localStorage.getItem('seongsuiro.tab') || 'sales'; } catch (e) {}
     switchTab(last);
     document.documentElement.dataset.ready = '1';
+  }
+
+  document.addEventListener('DOMContentLoaded', function () {
+    toastWrap = document.getElementById('toastWrap');
+
+    var lockBtn = document.getElementById('btnLock');
+    if (lockBtn) lockBtn.addEventListener('click', function () {
+      if (MS.toast) MS.toast('데이터를 잠그고 화면을 새로 고칩니다.', 'bad');
+      if (MS.Lock) MS.Lock.lock();
+    });
+
+    // 실데이터는 잠금 해제 뒤에야 준비된다 — 그때까지 앱을 시작하지 않는다
+    if (MS.Lock && MS.Lock.start) MS.Lock.start(bootApp);
+    else bootApp();
   });
 })(window);

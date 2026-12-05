@@ -6,6 +6,7 @@
 const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
+const { withRealData } = require('./lib/test-html');
 
 const root = path.join(__dirname, '..');
 global.window = global;
@@ -243,7 +244,7 @@ check('데모: 원인 추정 문장', dd && dd.summary.length >= 2 && dd.summary
 /* ---------- 4. jsdom — 패널 표시·전환·닫기 ---------- */
 (async function () {
   const { JSDOM, VirtualConsole } = require('jsdom');
-  let html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+  let html = withRealData(fs.readFileSync(path.join(root, 'index.html'), 'utf8'));
   html = html.replace(
     '<script src="vendor/chart.umd.min.js"></script>',
     '<script>window.__charts = []; window.Chart = function (c, cfg) { window.__charts.push({ canvas: c && c.id, cfg: cfg }); return { destroy: function () {} }; };</script>'

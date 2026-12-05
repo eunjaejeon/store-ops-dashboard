@@ -9,6 +9,10 @@
 서버가 필요 없는 정적 사이트입니다. `index.html`을 열기만 해도 동작하고, GitHub Pages에 올려도 그대로 동작합니다.
 (차트·엑셀 라이브러리는 `vendor/`에 넣어 두어 오프라인에서도 실행됩니다.)
 
+공개 페이지는 **비밀번호 잠금**으로 열립니다. 매출 RAW·직원·재고는 암호문(`data/encrypted-bundle.json`)으로만
+저장소에 올라가고, 비밀번호를 넣으면 **브라우저 안에서만** 복호화됩니다. 비밀번호 없이 둘러보려면 잠금 화면의
+`데모 데이터로 둘러보기`를 누르면 됩니다(데모 12명·가상 판매).
+
 ---
 
 ## 실행
@@ -28,8 +32,8 @@ git push -u origin main
 → `https://<계정>.github.io/<저장소>/`
 
 > ⚠️ **공개 저장소에 올리기 전에 `sh tools/check_public.sh`를 실행하세요.**
-> 판매 RAW·직원·재고 데이터는 저장소에서 빼고, 조닝맵과 매장 도면은 공개 페이지에 그대로 올립니다.
-> 내부 자료가 빠지면 **데모 데이터**로 동작합니다.
+> 판매 RAW·직원·재고는 평문으로 올리지 않고 **암호문 번들**로만 올립니다. 조닝맵과 매장 도면은 공개 페이지에 그대로 올립니다.
+> 암호문에 평문 직원명·비밀번호가 섞였는지도 이 점검이 확인합니다.
 
 ---
 
@@ -37,23 +41,48 @@ git push -u origin main
 
 | 파일 | 내용 | 저장소 |
 | --- | --- | --- |
-| `data/store-data.js` | 직원 41명 명단·실제 WWS 주간표·12월 매출목표 | **제외** (`.gitignore`) |
-| `data/sales-seed.js` | 11월 판매 RAW 22,802행 | **제외** |
-| `data/vm-data.js` | 조닝맵·B200 등급·재고·입고·히어로 허브 | **제외** |
+| `data/store-data.js` | 직원 41명 명단·실제 WWS 주간표·12월 매출목표 | **평문 제외** (`.gitignore`) |
+| `data/sales-seed.js` | 11월 판매 RAW 22,802행 | **평문 제외** |
+| `data/vm-data.js` | 조닝맵·B200 등급·재고·입고·히어로 허브 | **평문 제외** |
+| `data/encrypted-bundle.json` | 위 세 파일을 AES-256-GCM 으로 암호화한 번들 | **포함** (암호문만) |
 | `data/zoning-seed.js` | 11월 조닝맵 존별 상품 목록 (이름·컬러·태그, 조닝 매칭용) | **포함** |
 | `data/floorplan-data.js` | 성수이로점 평면도 판독 — 구역별 집기·행잉/폴딩 위치 | **포함** |
 | `data/demo/*.js` | 가상의 데모 매장·판매·VM·조닝 데이터 | 포함 |
 | `js/`, `css/`, `index.html` | 앱 코드 (실데이터 없음) | 포함 |
 
-`index.html`은 실데이터 파일을 먼저 읽고, 없으면 데모 파일을 씁니다(`window.X = window.X || …`).
-판매 RAW·직원·재고는 공개 저장소에서 빠지므로 공개 페이지의 매출 분석은 **데모 데이터**로 동작하고(배지에 `데모 데이터` 표시),
-**조닝맵·도면(05 도면 · 조닝맵, 조닝별 추이, 도면 기반 전개)은 실제 성수이로점 자료**로 보입니다.
-공개 저장소에서도 `data/store-data.js`·`sales-seed.js`·`vm-data.js`는 404가 나지만, 앱은 데모 데이터로 정상 동작합니다.
+`index.html`은 잠금 해제 전까지 데모 파일(`data/demo/*.js`)로 동작합니다.
+비밀번호를 넣으면 `js/auth-lock.js`가 `data/encrypted-bundle.json` 을 풀어 `window.STORE_DATA`·`SEONGSUIRO_SEED`·`SEONGSUIRO_VM` 을
+채우고, 그때 앱 초기화가 시작됩니다. **조닝맵·도면(05 도면 · 조닝맵, 조닝별 추이, 도면 기반 전개)은 실제 성수이로점 자료**로 보입니다.
+로컬에 `data/store-data.js` 등 실데이터 파일이 있으면 잠금 없이 바로 열립니다(개발·내부 사용).
 
 ```bash
-sh tools/check_public.sh   # 추적 중인 내부 파일·실데이터 문자열 검사
-node tools/demo-test.js    # 실데이터 없이 동작하는지 확인
+sh tools/check_public.sh   # 내부 파일·실데이터 문자열·암호문 평문 흔적 검사
+node tools/demo-test.js    # 실데이터 없이(공개 상태) 동작하는지 확인
+node tools/lock-test.js    # 잠금·복호화·데모·저장본 분리 테스트
 ```
+
+---
+
+## 잠금 (비밀번호 · 클라이언트 측 암호화)
+
+- **암호화** — PBKDF2-HMAC-SHA256(310,000회) → AES-256-GCM(256bit). 솔트 16B·IV 12B·태그 16B.
+- **암호문만 배포** — `data/encrypted-bundle.json`(약 2MB)이 공개 저장소에 올라가는 유일한 실데이터 파일입니다.
+- **복호화는 브라우저 안에서** — 비밀번호는 서버로 가지 않고, `fetch`로 받은 암호문을 WebCrypto로 그 자리에서 풉니다.
+- **해제 상태** — 파생 키만 `sessionStorage`(이번 탭)에 둡니다. `이 브라우저에서 기억하기`를 켜면 `localStorage`에도 두어
+  다음 방문에 자동으로 열립니다. **비밀번호 자체는 저장하지 않습니다.**
+- **다시 잠그기** — 상단 `🔒 잠금` 버튼. 파생 키와 브라우저에 남은 실데이터 흔적(스케줄 저장본·VM 계획·업로드분·IndexedDB)을
+  지우고 새로 고칩니다.
+- **데모** — 잠금 화면의 `데모 데이터로 둘러보기`는 가상의 데모 매장(12명)으로 앱을 엽니다.
+  데모 저장본과 실데이터 저장본은 저장 키가 나뉘어 있어, 잠금 해제 후 데모 12명이 실데이터 41명을 덮어쓰지 않습니다.
+- **비밀번호 바꾸기/데이터 갱신** — 실데이터를 갱신한 뒤 번들을 다시 만들어 커밋합니다.
+
+```bash
+LOCK_PASSWORD='******' node tools/build_encrypted_bundle.mjs   # data/encrypted-bundle.json 재생성
+# 또는 비밀번호를 data/.lockpass 에 두고 실행 (이 파일은 .gitignore 로 제외)
+node tools/build_encrypted_bundle.mjs
+```
+
+> 비밀번호는 코드·HTML·테스트·README 어디에도 적지 않습니다. 잊어버리면 번들을 다시 만들면 됩니다(같은 비밀번호 유지 가능).
 
 ---
 
@@ -170,14 +199,17 @@ seongsuiro-system/
   js/dashboard.js       매출 화면 · 파일 업로드
   js/schedule-ui.js     스케줄 화면
   js/vm-ui.js           레이아웃 · VM 화면 · B200/재고/입고 업로드
-  js/app.js             탭 · 토스트 · 초기화
+  js/auth-lock.js       잠금 화면 · PBKDF2/AES-GCM 복호화 · 데모/실데이터 전환
+  js/app.js             탭 · 토스트 · 초기화 (잠금 해제 뒤 시작)
   data/store-data.js    (내부) 직원·WWS 주간표·목표
   data/sales-seed.js    (내부) 판매 시드
   data/vm-data.js       (내부) 조닝맵·B200 등급·재고·입고·히어로
+  data/encrypted-bundle.json 실데이터 암호문 (공개 · 비밀번호로만 열림)
   data/zoning-seed.js   조닝맵 존별 상품 목록 (공개)
   data/floorplan-data.js 평면도 구역별 집기 (공개)
   data/demo/            공개용 데모 데이터
   vendor/               chart.js 4.4.1, xlsx 0.18.5
+  tools/build_encrypted_bundle.mjs 실데이터 3종 → encrypted-bundle.json (PBKDF2+AES-GCM)
   tools/build_seed.py   판매 RAW xlsx → sales-seed.js
   tools/build_vm_seed.py B200·시트4·입고·히어로 → vm-data.js
   tools/build_zoning_seed.py 조닝맵 PDF → zoning-seed.js (+ 데모 조닝)
@@ -194,7 +226,9 @@ seongsuiro-system/
   tools/pairdetail-test.js 카테고리 조합 → 상세 상품군 TOP 30 테스트
   tools/merge-test.js   판매 RAW 날짜별 누적·같은 날짜 교체·새로고침 유지 테스트
   tools/inbound-test.js 입고·재고 파일 파싱 테스트
-  tools/check_public.sh 공개 전 점검
+  tools/lock-test.js    잠금·복호화·데모·저장본 분리 테스트
+  tools/lib/test-html.js 테스트용 — index.html 에 로컬 실데이터 스크립트 주입
+  tools/check_public.sh 공개 전 점검 (암호문 평문 흔적 포함)
 ```
 
 ## 데이터 갱신 (개발자용)
@@ -228,8 +262,9 @@ python3 tools/update_inbound_from_drive.py --dry-run     # 목록·건수만 확
 상단 데이터 목록과 `갱신` 배지에서 마지막 업데이트 날짜를 확인할 수 있습니다.
 
 **왜 공개 페이지에서는 자동으로 돌지 않나**
-이 저장소는 GitHub Pages(**공개**)로 배포됩니다. 판매·재고·직원 데이터를 공개 저장소에 올리면
-누구나 내려받을 수 있어, 그 세 파일은 로컬(`.gitignore`)에만 두고 공개 페이지는 데모 데이터로 동작합니다.
+이 저장소는 GitHub Pages(**공개**)로 배포됩니다. 판매·재고·직원 데이터는 평문으로 올리지 않고
+비밀번호로만 열리는 암호문(`data/encrypted-bundle.json`)으로 올립니다. 매일 갱신되는 입고정보까지
+자동으로 암호화·재배포하려면 드라이브 접근 권한이 있는 PC에서 번들을 다시 만들어야 합니다.
 (조닝맵·도면은 사용자 요청으로 공개 저장소에 포함하며, 05 도면·조닝맵은 실제 성수이로점 자료로 보입니다.)
 그래서 매일 자동 갱신은 ① 로컬 스크립트(위 ①) 또는 ② 브라우저 업로드(위 ②)로 처리합니다.
 
@@ -249,6 +284,7 @@ node tools/inbound-test.js  # 드라이브 입고정보 형식 파싱
 node tools/persist-test.js  # 판매 RAW 브라우저 저장(IndexedDB)·새로고침 복원·초기화
 node tools/merge-test.js    # 판매 RAW 날짜별 누적·같은 날짜 재업로드 시 교체
 node tools/pairdetail-test.js # 카테고리 조합 → 상세 상품군조합 TOP 30 (엔진·클릭UI·공개 상태)
+node tools/lock-test.js     # 번들 위생·Node↔브라우저 복호화·오답 차단·데모·저장본 분리
 ```
 
 ---
@@ -258,7 +294,7 @@ node tools/pairdetail-test.js # 카테고리 조합 → 상세 상품군조합 T
 - **조닝별 매출은 조닝맵 상품명 매칭 기준**입니다. 11월 조닝맵 PDF 66p에서 존별 상품 2,265건(고유 상품명 669개)을 추출해 매칭률을 매출 기준 **84.4%**(상품 1,685/2,629)까지 올렸습니다. 두 조닝에 중복된 상품(31종)과 조닝맵에 없는 상품(913종 — 신상·컬래버·이너웨어·잡화 등)은 제외되므로 조닝 전체 실적이 아니라 확인된 전개 상품의 부분 집계입니다. B200·재고 쪽도 조닝맵과 **64.6%(532/823)** 매칭되고, 재고가 입력된 75개 품번은 59개(79%)가 조닝에 연결됩니다. 남은 미매칭은 대부분 잡화(161)·이너웨어(48)·슈즈·라이프스타일로, 11월 조닝맵에 상품 목록이 없는 품목입니다.
 조닝맵이 갱신되면 `tools/build_zoning_seed.py`로 `data/zoning-seed.js`를 다시 만드세요(다른 달 PDF도 같은 형식이면 `python3 tools/build_zoning_seed.py <pdf경로>`로 교체 가능).
 - **도면의 집기 종류는 평면도 기호·치수 판독**입니다. 도면에 집기 이름이 글자로 적혀 있지 않아 행잉 바 3~4열 사각형 = 행잉 집기, `TABLE` 레이블 = 테이블, 녹색 선반 라인 = 선반으로 읽었습니다. M5·F1·F2는 도면에 구역명이 따로 없어 인접 구역(M1·W1/W2) 집기 기준으로 제안합니다.
-- **매일 드라이브 입고정보 자동 반영**은 공개 GitHub Pages에서 돌지 않습니다. 판매·재고·직원 데이터(입고 포함)를 공개 저장소에 올리지 않는 원칙 때문입니다. 대신 ① `tools/update_inbound_from_drive.py`로 로컬 데이터를 갱신하거나 ② 화면의 `입고 예정`·`재고`에 그날 xlsx를 끌어다 놓으면 브라우저 `localStorage`에 저장되어 다음에 열어도 유지됩니다(마지막 업데이트 날짜 표시).
+- **매일 드라이브 입고정보 자동 반영**은 공개 GitHub Pages에서 돌지 않습니다. 판매·재고·직원 데이터(입고 포함)는 암호문으로만 올라가고, 갱신은 로컬에서 번들을 다시 만들어 배포합니다. 대신 ① `tools/update_inbound_from_drive.py`로 로컬 데이터를 갱신하거나 ② 화면의 `입고 예정`·`재고`에 그날 xlsx를 끌어다 놓으면 브라우저 `localStorage`에 저장되어 다음에 열어도 유지됩니다(마지막 업데이트 날짜 표시).
 - 성별 구분은 브랜드 라인 기준(맨·공용 → 맨즈, 우먼 → 우먼즈, 홈·뷰티·공용 잡화 → 기타)입니다.
 - B200 등급표는 시트 구조(대표품번·품명·HERO·HERO SUB·핵심·RANK 열)를 인식해 읽습니다. 형식이 크게 바뀌면 `js/vm-ui.js`의 `parseB200`을 조정해야 합니다.
 - 재고·입고 파일은 품번 기준으로 합산합니다(컬러 코드는 `-` 앞까지 사용).

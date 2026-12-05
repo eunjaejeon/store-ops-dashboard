@@ -5,6 +5,7 @@
 const fs = require('fs');
 const path = require('path');
 const { JSDOM, VirtualConsole } = require('jsdom');
+const { withRealData } = require('./lib/test-html');
 
 const root = path.join(__dirname, '..');
 let failed = 0;
@@ -189,7 +190,7 @@ function setSynthetic(document, window) {
 
 (async function () {
   // 2-a) 로컬 실데이터 상태
-  let html = fs.readFileSync(path.join(root, 'index.html'), 'utf8')
+  let html = withRealData(fs.readFileSync(path.join(root, 'index.html'), 'utf8'))
     .replace('<script src="vendor/chart.umd.min.js"></script>',
       '<script>window.Chart = function () { return { destroy: function () {} }; };</script>')
     .replace('<script src="vendor/xlsx.full.min.js"></script>', '<script>window.XLSX = null;</script>');

@@ -55,8 +55,94 @@ if [ -n "$FILES" ]; then
   fi
 fi
 
+# 4) 암호화 번들 — 암호문만 있어야 한다 (평문 직원명·비밀번호 금지)
+BUNDLE=data/encrypted-bundle.json
+if [ ! -f "$BUNDLE" ]; then
+  echo "❌ 암호화 번들이 없음: $BUNDLE  → node tools/build_encrypted_bundle.mjs"
+  FOUND=1
+else
+  if ! git ls-files --error-unmatch "$BUNDLE" >/dev/null 2>&1; then
+    echo "❌ 공개 대상인데 추적되지 않음: $BUNDLE  → git add $BUNDLE"
+    FOUND=1
+  fi
+  if ! python3 - "$BUNDLE" <<'PY'
+import base64, json, os, re, sys
+
+path = sys.argv[1]
+raw = open(path, encoding='utf-8').read()
+try:
+    b = json.loads(raw)
+except Exception as e:
+    print('❌ 암호화 번들이 JSON 이 아닙니다:', e)
+    sys.exit(1)
+
+bad = []
+if b.get('alg') != 'AES-256-GCM': bad.append('alg')
+if b.get('kdf') != 'PBKDF2-HMAC-SHA256': bad.append('kdf')
+try:
+    if int(b.get('iterations', 0)) < 310000: bad.append('iterations')
+except Exception:
+    bad.append('iterations')
+for k in ('salt', 'iv', 'tag', 'ciphertext'):
+    if not b.get(k): bad.append(k)
+if bad:
+    print('❌ 암호화 번들 형식이 올바르지 않습니다:', ', '.join(sorted(set(bad))))
+    sys.exit(1)
+
+try:
+    payload = base64.b64decode(b['ciphertext'], validate=False)
+except Exception as e:
+    print('❌ ciphertext base64 해독 실패:', e)
+    sys.exit(1)
+
+# 평문 직원명 — 로컬 실데이터가 있으면 전체 명단, 없으면 예시 이름
+names = []
+if os.path.exists('data/store-data.js'):
+    src = open('data/store-data.js', encoding='utf-8').read()
+    names = re.findall(r"\[\s*'([^']{2,10})'\s*,\s*'(?:SM|FM|MMC|LD|FV|VM|FT|PT30|PT20|SPT)'", src)
+if not names:
+    names = ['전은재', '한수미', '권영준']
+
+leaks = [n for n in dict.fromkeys(names) if n.encode('utf-8') in payload]
+for s in ('@musinsars.com', '17SFz3B3', 'ST2028', '무신사 메가스토어'):
+    if s.encode('utf-8') in payload: leaks.append(s)
+if leaks:
+    print('❌ 암호문 안에 평문이 남아 있습니다:', ', '.join(leaks[:8]))
+    sys.exit(1)
+
+# 비밀번호 — 로컬에 있을 때만 대조 (커밋 금지 값이라 스크립트에 적지 않는다)
+pw = os.environ.get('LOCK_PASSWORD') or ''
+if not pw and os.path.exists('data/.lockpass'):
+    pw = open('data/.lockpass', encoding='utf-8').read().strip()
+if pw:
+    hit_pw = pw.encode('utf-8') in payload or pw in raw
+    if hit_pw:
+        print('❌ 암호화 번들에 비밀번호 문자열이 들어 있습니다.')
+        sys.exit(1)
+    tracked_hit = []
+    for f in os.popen('git ls-files').read().split('\n'):
+        if not f or f == 'tools/check_public.sh':
+            continue
+        try:
+            if pw in open(f, encoding='utf-8', errors='ignore').read():
+                tracked_hit.append(f)
+        except Exception:
+            pass
+    if tracked_hit:
+        print('❌ 추적 중인 파일에 비밀번호가 들어 있습니다:', ', '.join(tracked_hit[:8]))
+        sys.exit(1)
+else:
+    print('· 비밀번호 대조는 건너뜀 (LOCK_PASSWORD 또는 data/.lockpass 없음)')
+
+print('· 암호화 번들: %d KB · PBKDF2 %s회 · 평문 흔적 없음' % (len(raw) // 1024, format(int(b['iterations']), ',')))
+PY
+  then
+    FOUND=1
+  fi
+fi
+
 if [ "$FOUND" -eq 0 ]; then
-  echo "✅ 공개해도 좋은 상태입니다 (조닝맵·도면 포함 · 판매 RAW·직원·재고는 제외)."
+  echo "✅ 공개해도 좋은 상태입니다 (조닝맵·도면 포함 · 판매 RAW·직원·재고는 암호문으로만)."
 else
   echo ""
   echo "정리 후 다시 실행하세요. 데모 모드 확인: node tools/demo-test.js"

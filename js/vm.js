@@ -92,15 +92,18 @@
 
   /* 업로드로 추가·갱신된 품번 (재고·입고 파일) — localStorage 에 남겨 새로고침해도 유지 */
   V.UPLOAD_KEY = 'seongsuiro.vm.uploads.v1';
+  V.uploadKey = function () {
+    return MS.storeKey ? MS.storeKey(V.UPLOAD_KEY) : V.UPLOAD_KEY;
+  };
   V.uploadedItems = function () {
     try {
       if (typeof localStorage === 'undefined') return [];
-      return JSON.parse(localStorage.getItem(V.UPLOAD_KEY) || '[]');
+      return JSON.parse(localStorage.getItem(V.uploadKey()) || '[]');
     } catch (e) { return []; }
   };
   V.saveUploaded = function (list) {
     try {
-      if (typeof localStorage !== 'undefined') localStorage.setItem(V.UPLOAD_KEY, JSON.stringify(list || []));
+      if (typeof localStorage !== 'undefined') localStorage.setItem(V.uploadKey(), JSON.stringify(list || []));
     } catch (e) {}
   };
   /* 기본 VM 아이템 + 업로드 아이템 병합 (업로드는 해당 필드만 덮어쓴다) */

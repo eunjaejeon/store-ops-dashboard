@@ -6,7 +6,27 @@
   var MS = global.MS = global.MS || {};
   var S = MS.Sched;
   var U = MS.ScheduleUI = {};
-  var STORE_KEY = 'seongsuiro.schedule.v2';
+  var STORE_BASE = 'seongsuiro.schedule.v2';
+
+  /* 데모 저장본과 실데이터 저장본은 키를 나눠 둔다 (잠금 해제 후 데모 12명이
+     실데이터 41명을 덮어쓰지 않도록) */
+  function storeKey() { return MS.storeKey ? MS.storeKey(STORE_BASE) : STORE_BASE; }
+
+  function sameDataset(s) {
+    var mode = MS.DATA_MODE || 'demo';
+    if (s.dataMode && s.dataMode !== mode) return false;
+    var demoEmp = (s.staff || []).some(function (st) { return /^DEMO/i.test(String(st.empNo || '').trim()); });
+    if (demoEmp !== (mode === 'demo')) return false;
+    if (s.dataMode) return true;
+    /* 예전 저장본(dataMode 없음) — 직원 이름이 지금 명단과 겹치는지로 판단 */
+    var names = {};
+    (MS.STAFF || []).forEach(function (st) { names[st.name] = 1; });
+    var arr = s.staff || [];
+    if (!arr.length) return false;
+    var hit = 0;
+    arr.forEach(function (st) { if (names[st.name]) hit++; });
+    return hit >= Math.max(1, Math.ceil(arr.length * 0.6));
+  }
 
   var state = null;
   var viol = {};      // name|dayIdx -> 'error'|'warn'
@@ -32,11 +52,14 @@
 
   /* ---------------- 상태 ---------------- */
   function load() {
-    try {
-      var raw = localStorage.getItem(STORE_KEY);
-      if (raw) {
+    var key = storeKey();
+    var candidates = key === STORE_BASE ? [STORE_BASE] : [key, STORE_BASE];
+    for (var ci = 0; ci < candidates.length; ci++) {
+      try {
+        var raw = localStorage.getItem(candidates[ci]);
+        if (!raw) continue;
         var s = JSON.parse(raw);
-        if (s && s.staff && s.weeks) {
+        if (s && s.staff && s.weeks && sameDataset(s)) {
           // 새로 추가된 기본값 보정
           s.staff.forEach(function (st) {
             if (!st.allowed) st.allowed = { open: true, middle: true, close: true };
@@ -56,10 +79,14 @@
           // 새로 추가된 기본 시프트 템플릿(예: 오전 4시간)을 기존 저장분에도 반영
           if (!s.templates) s.templates = [];
           S.migrateTemplates(s.templates, MS.TEMPLATES);
+          s.dataMode = MS.DATA_MODE;
+          if (candidates[ci] !== key) {
+            try { localStorage.setItem(key, JSON.stringify(s)); } catch (e2) {}
+          }
           return s;
         }
-      }
-    } catch (e) { /* ignore */ }
+      } catch (e) { /* ignore */ }
+    }
     var d = S.defaultState();
     return {
       weekStart: d.weekStart,
@@ -72,7 +99,8 @@
   }
 
   function save() {
-    try { localStorage.setItem(STORE_KEY, JSON.stringify(state)); } catch (e) { /* 용량 초과 무시 */ }
+    state.dataMode = MS.DATA_MODE;
+    try { localStorage.setItem(storeKey(), JSON.stringify(state)); } catch (e) { /* 용량 초과 무시 */ }
   }
 
   U.state = function () { return state; };
@@ -948,6 +976,7 @@
   /* ---------------- 초기화 ---------------- */
   U.init = function () {
     state = load();
+    save();   // 데모 저장본을 버리고 실데이터로 시작한 경우 바로 정리해 둔다
     U.render();
 
     $('wkPrev').addEventListener('click', function () { U.moveWeek(-1); });

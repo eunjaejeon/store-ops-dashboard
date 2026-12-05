@@ -8,9 +8,31 @@
 <meta name="description" content="무신사스탠다드 성수이로점 주간 조닝 추이·매출 분석 대시보드와 WWS/DWS 스케줄 자동화, 차주 레이아웃 도구" />
 <link rel="preconnect" href="https://cdn.jsdelivr.net" />
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" />
-<link rel="stylesheet" href="css/styles.css?v=20261205n" />
+<link rel="stylesheet" href="css/styles.css?v=20261205p" />
 </head>
 <body>
+
+<!-- ================= 잠금 화면 ================= -->
+<div class="lock" id="lockScreen" hidden>
+  <div class="lock-card" id="lockCard">
+    <div class="lock-mark">성수이로<span>STORE OPS</span></div>
+    <h2 id="lockTitle">매장 데이터 잠금</h2>
+    <p class="lock-sub">매출 RAW · 직원 · 재고 데이터는 암호화되어 있습니다.<br />비밀번호를 입력하면 이 브라우저에서만 열립니다.</p>
+    <form id="lockForm" autocomplete="off" novalidate>
+      <label class="lock-label" for="lockPassword">비밀번호</label>
+      <input type="password" id="lockPassword" class="lock-input" inputmode="numeric" autocomplete="current-password"
+             placeholder="비밀번호" aria-describedby="lockError" />
+      <p class="lock-error" id="lockError" role="alert" hidden></p>
+      <button type="submit" class="lock-btn" id="lockSubmit">잠금 해제</button>
+    </form>
+    <label class="lock-remember"><input type="checkbox" id="lockRemember" /> 이 브라우저에서 기억하기</label>
+    <div class="lock-foot">
+      <button type="button" class="lock-demo" id="lockDemo">데모 데이터로 둘러보기</button>
+      <p class="lock-note">복호화는 이 기기 안에서만 이뤄지고, 비밀번호는 어디로도 전송되지 않습니다.</p>
+    </div>
+  </div>
+</div>
+
 <div class="app">
   <aside class="rail">
     <div class="brand">
@@ -41,6 +63,7 @@
       </div>
       <div class="topbar-actions">
         <span class="badge" id="dataBadge"><i class="dot"></i><span>데이터 불러오는 중</span></span>
+        <button class="btn ghost small" id="btnLock" hidden title="데이터를 다시 잠급니다">🔒 잠금</button>
         <button class="btn ghost small" id="btnJumpUpload">판매 RAW 업데이트</button>
       </div>
     </header>
@@ -618,29 +641,29 @@
 
 <script src="vendor/chart.umd.min.js"></script>
 <script src="vendor/xlsx.full.min.js"></script>
-<!-- 실데이터 (내부 자료 · 공개 저장소 제외). 없으면 아래 데모 파일이 대신 쓰입니다. -->
-<script src="data/store-data.js?v=20261205n"></script>
-<script src="data/sales-seed.js?v=20261205n"></script>
-<script src="data/vm-data.js?v=20261205n"></script>
-<script src="data/zoning-seed.js?v=20261205n"></script>
-<script src="data/floorplan-data.js?v=20261205n"></script>
-<script src="data/demo/store-demo.js?v=20261205n"></script>
-<script src="data/demo/sales-demo.js?v=20261205n"></script>
-<script src="data/demo/vm-demo.js?v=20261205n"></script>
-<script src="data/demo/zoning-demo.js?v=20261205n"></script>
-<script src="data/demo/floorplan-demo.js?v=20261205n"></script>
-<script src="js/store-config.js?v=20261205n"></script>
-<script src="js/engine.js?v=20261205n"></script>
-<script src="js/recommend.js?v=20261205n"></script>
-<script src="js/schedule-logic.js?v=20261205n"></script>
-<script src="js/zoning.js?v=20261205n"></script>
-<script src="js/floorplan.js?v=20261205n"></script>
-<script src="js/vm.js?v=20261205n"></script>
-<script src="js/weekly.js?v=20261205n"></script>
-<script src="js/dashboard.js?v=20261205n"></script>
-<script src="js/schedule-ui.js?v=20261205n"></script>
-<script src="js/vm-ui.js?v=20261205n"></script>
-<script src="js/weekly-ui.js?v=20261205n"></script>
-<script src="js/app.js?v=20261205n"></script>
+<!-- 공개 데이터 (조닝맵·도면) -->
+<script src="data/zoning-seed.js?v=20261205p"></script>
+<script src="data/floorplan-data.js?v=20261205p"></script>
+<!-- 잠금 해제 전에는 데모가 기본값입니다. 실데이터는 data/encrypted-bundle.json 을
+     비밀번호로 풀어 js/auth-lock.js 가 넣습니다. -->
+<script src="data/demo/store-demo.js?v=20261205p"></script>
+<script src="data/demo/sales-demo.js?v=20261205p"></script>
+<script src="data/demo/vm-demo.js?v=20261205p"></script>
+<script src="data/demo/zoning-demo.js?v=20261205p"></script>
+<script src="data/demo/floorplan-demo.js?v=20261205p"></script>
+<script src="js/store-config.js?v=20261205p"></script>
+<script src="js/engine.js?v=20261205p"></script>
+<script src="js/recommend.js?v=20261205p"></script>
+<script src="js/schedule-logic.js?v=20261205p"></script>
+<script src="js/zoning.js?v=20261205p"></script>
+<script src="js/floorplan.js?v=20261205p"></script>
+<script src="js/vm.js?v=20261205p"></script>
+<script src="js/weekly.js?v=20261205p"></script>
+<script src="js/dashboard.js?v=20261205p"></script>
+<script src="js/schedule-ui.js?v=20261205p"></script>
+<script src="js/vm-ui.js?v=20261205p"></script>
+<script src="js/weekly-ui.js?v=20261205p"></script>
+<script src="js/auth-lock.js?v=20261205p"></script>
+<script src="js/app.js?v=20261205p"></script>
 </body>
 </html>

@@ -1,8 +1,11 @@
 /* =====================================================================
    매장 설정 — 구조(템플릿·직급) + 실데이터 로더
-   · 실데이터(직원 명단·실제 WWS 주간표·12월 목표)는 data/store-data.js 에서 읽는다.
-     (내부 자료 · 공개 저장소 제외)
-   · data/store-data.js 가 없으면 데모 설정(data/demo/store-demo.js)으로 동작한다.
+   · 실데이터(직원 명단·실제 WWS 주간표·12월 목표)는 암호화 번들
+     (data/encrypted-bundle.json)을 비밀번호로 풀어 window.STORE_DATA 로 넣는다.
+     (내부 자료 · 공개 저장소에는 암호문만 올라간다)
+   · 번들을 풀지 않은 상태(또는 data/store-data.js 가 없을 때)에는
+     데모 설정(data/demo/store-demo.js)으로 동작한다.
+   · 잠금 해제 시 MS.applyStoreData() 로 다시 계산한다.
    ===================================================================== */
 (function (global) {
   'use strict';
@@ -35,47 +38,56 @@
   /* 매일 오픈·마감에 최소 1명 있어야 하는 책임자 (LD는 제외) */
   MS.DUTY_MANAGERS = ['SM', 'MMC', 'FM'];
 
-  var D = global.STORE_DATA;
-  MS.DATA_MODE = (D && D.isDemo) ? 'demo' : (D ? 'real' : 'demo');
+  /* 데모/실데이터가 브라우저 저장소에서 섞이지 않도록 키를 나눈다 */
+  MS.storeKey = function (base) {
+    return MS.DATA_MODE === 'demo' ? base + '.demo' : base;
+  };
 
-  if (!D) {
-    // 실데이터 파일이 없을 때의 최소 동작 (데모 파일도 없을 경우)
-    D = {
-      weekStart: '',
-      staffRows: [
-        ['직원A', 'SM', '', '', [3, 6], null, '데모', false],
-        ['직원B', 'FM', '', '', [4, 0], null, '데모', false],
-        ['직원C', 'FT', '', '', [], null, '데모', false],
-        ['직원D', 'FT', '', '', [], null, '데모', false],
-        ['직원E', 'PT30', '', '', [1, 3], null, '데모', false],
-        ['직원F', 'PT20', '', '', [2, 5], null, '데모', false]
-      ],
-      needs: [
-        { open: 9, middle: 2, close: 10 }, { open: 9, middle: 2, close: 11 },
-        { open: 8, middle: 3, close: 10 }, { open: 9, middle: 2, close: 11 },
-        { open: 10, middle: 1, close: 10 }, { open: 11, middle: 2, close: 10 },
-        { open: 10, middle: 0, close: 14 }
-      ],
-      decTargets: {},
-      defaultWeek: {}
-    };
-  }
+  /* 실데이터 파일이 하나도 없을 때의 최소 동작 */
+  var MINIMAL = {
+    weekStart: '',
+    staffRows: [
+      ['직원A', 'SM', '', '', [3, 6], null, '데모', false],
+      ['직원B', 'FM', '', '', [4, 0], null, '데모', false],
+      ['직원C', 'FT', '', '', [], null, '데모', false],
+      ['직원D', 'FT', '', '', [], null, '데모', false],
+      ['직원E', 'PT30', '', '', [1, 3], null, '데모', false],
+      ['직원F', 'PT20', '', '', [2, 5], null, '데모', false]
+    ],
+    needs: [
+      { open: 9, middle: 2, close: 10 }, { open: 9, middle: 2, close: 11 },
+      { open: 8, middle: 3, close: 10 }, { open: 9, middle: 2, close: 11 },
+      { open: 10, middle: 1, close: 10 }, { open: 11, middle: 2, close: 10 },
+      { open: 10, middle: 0, close: 14 }
+    ],
+    decTargets: {},
+    defaultWeek: {}
+  };
 
-  MS.STAFF = (D.staffRows || []).map(function (r, i) {
-    return {
-      id: 's' + i, name: r[0], role: r[1], empNo: r[2], hired: r[3],
-      fixedOff: r[4] || [], onlyDays: r[5] || null, memo: r[6] || '', maoAllowed: !!r[7],
-      targetHours: MS.ROLE_HOURS[r[1]] || 40,
-      maxHours: (MS.ROLE_HOURS[r[1]] || 40) + 8,
-      allowed: { open: true, middle: true, close: true },
-      reqOff: []
-    };
-  });
+  /* 데이터 한 벌(STORE_DATA)로 직원·필요인원·목표를 다시 계산한다.
+     잠금 해제 직후처럼 앱 초기화 전에 몇 번이든 호출할 수 있다. */
+  MS.applyStoreData = function (D) {
+    if (!D) D = MINIMAL;
+    MS.STORE_DATA = D;
+    MS.DATA_MODE = D.isDemo ? 'demo' : 'real';
 
-  MS.NEEDS = D.needs || [];
-  if (MS.NEEDS.length < 7) {
+    MS.STAFF = (D.staffRows || []).map(function (r, i) {
+      return {
+        id: 's' + i, name: r[0], role: r[1], empNo: r[2], hired: r[3],
+        fixedOff: r[4] || [], onlyDays: r[5] || null, memo: r[6] || '', maoAllowed: !!r[7],
+        targetHours: MS.ROLE_HOURS[r[1]] || 40,
+        maxHours: (MS.ROLE_HOURS[r[1]] || 40) + 8,
+        allowed: { open: true, middle: true, close: true },
+        reqOff: []
+      };
+    });
+
+    MS.NEEDS = (D.needs || []).slice();
     while (MS.NEEDS.length < 7) MS.NEEDS.push({ open: 8, middle: 2, close: 10 });
-  }
-  MS.DEC_TARGETS = D.decTargets || {};
-  MS.DEFAULT_WEEK = { start: D.weekStart || '', assign: D.defaultWeek || {} };
+    MS.DEC_TARGETS = D.decTargets || {};
+    MS.DEFAULT_WEEK = { start: D.weekStart || '', assign: D.defaultWeek || {} };
+    return D;
+  };
+
+  MS.applyStoreData(global.STORE_DATA);
 })(typeof window !== 'undefined' ? window : globalThis);

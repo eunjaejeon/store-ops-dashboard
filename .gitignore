@@ -3,6 +3,9 @@
 data/store-data.js
 data/sales-seed.js
 data/vm-data.js
+# 암호화 번들의 비밀번호(로컬 전용) — 절대 커밋 금지
+data/.lockpass
+.lockpass
 
 # 업로드·작업 파일
 downloads/

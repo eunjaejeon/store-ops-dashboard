@@ -10,8 +10,10 @@ const fs = require('fs');
 const path = require('path');
 const { JSDOM, VirtualConsole } = require('jsdom');
 
+const { withRealData } = require('./lib/test-html');
+
 const root = path.join(__dirname, '..');
-const fullHtml = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+const fullHtml = withRealData(fs.readFileSync(path.join(root, 'index.html'), 'utf8'));
 
 // Chart.js·xlsx는 스텁 (jsdom에는 canvas가 없고, 로딩 시간을 줄인다)
 function stubVendors(html) {

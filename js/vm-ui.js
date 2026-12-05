@@ -8,6 +8,9 @@
   var U = MS.VMUI = {};
   var KEY = 'seongsuiro.vm.v1';
 
+  /* 데모/실데이터 저장본 분리 — 잠금 해제 후 데모 계획이 섞이지 않도록 */
+  function storeKey() { return MS.storeKey ? MS.storeKey(KEY) : KEY; }
+
   var state = null;      // zones / rules / plan / weekStart
   var data = null;       // vm-data (items, zones, heroHub)
   var last = null;       // { plan, metrics, list }
@@ -30,10 +33,10 @@
   function load() {
     var base = V.defaultState(data);
     try {
-      var raw = localStorage.getItem(KEY);
+      var raw = localStorage.getItem(storeKey());
       if (raw) {
         var s = JSON.parse(raw);
-        if (s && s.zones && s.zones.length) {
+        if (s && s.zones && s.zones.length && (!s.dataMode || s.dataMode === MS.DATA_MODE)) {
           // 새 존이 추가되면 보강
           base.zones.forEach(function (z) {
             var ex = null;
@@ -64,7 +67,8 @@
     return base;
   }
   function save() {
-    try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {}
+    state.dataMode = MS.DATA_MODE;
+    try { localStorage.setItem(storeKey(), JSON.stringify(state)); } catch (e) {}
   }
 
   /* ---------------- 렌더 ---------------- */

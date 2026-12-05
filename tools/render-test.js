@@ -2,9 +2,10 @@
 const fs = require('fs');
 const path = require('path');
 const { JSDOM, VirtualConsole } = require('jsdom');
+const { withRealData } = require('./lib/test-html');
 
 const root = path.join(__dirname, '..');
-let html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+let html = withRealData(fs.readFileSync(path.join(root, 'index.html'), 'utf8'));
 
 // Chart.js 대신 스텁 (jsdom에는 canvas가 없음)
 html = html.replace(

@@ -858,3 +858,98 @@ table.data.week { min-width: 520px; }
 .blk-body b { font-size: 11.5px; letter-spacing: -.02em; }
 .blk-body .sub { font-size: 10px; color: var(--ink-2); }
 .blk-pos { font-size: 9.5px; color: var(--muted); }
+
+/* =====================================================================
+   잠금 화면 — 비밀번호로 실데이터 복호화
+   ===================================================================== */
+body.locked { overflow: hidden; }
+.lock {
+  position: fixed;
+  inset: 0;
+  z-index: 9000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background:
+    radial-gradient(120% 90% at 50% 0%, #23231f 0%, #111111 55%, #0b0b0a 100%);
+}
+.lock[hidden] { display: none; }
+.lock-card {
+  width: 100%;
+  max-width: 404px;
+  background: var(--card);
+  border-radius: 20px;
+  padding: 30px 28px 24px;
+  box-shadow: 0 30px 80px -30px rgba(0, 0, 0, .8);
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+.lock-mark { font-size: 19px; font-weight: 800; letter-spacing: -.02em; }
+.lock-mark span { display: block; font-size: 9.5px; font-weight: 700; letter-spacing: .22em; color: var(--muted); margin-top: 3px; }
+.lock-card h2 { font-size: 18px; font-weight: 800; letter-spacing: -.02em; margin: 18px 0 6px; }
+.lock-sub { font-size: 12px; line-height: 1.65; color: var(--muted); margin-bottom: 18px; }
+.lock-label { display: block; font-size: 10.5px; font-weight: 700; letter-spacing: .04em; color: var(--muted); margin-bottom: 6px; }
+.lock-input {
+  width: 100%;
+  height: 46px;
+  padding: 0 14px;
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: .28em;
+  color: var(--ink);
+  background: #fafaf7;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  outline: none;
+  transition: border-color .15s ease, background .15s ease;
+}
+.lock-input::placeholder { letter-spacing: 0; font-weight: 500; font-size: 13px; color: #b3b3ac; }
+.lock-input:focus { background: #fff; border-color: #111; }
+.lock-card.busy .lock-input { opacity: .55; }
+.lock-error { font-size: 12px; font-weight: 700; color: var(--red); margin-top: 8px; }
+.lock-error[hidden] { display: none; }
+.lock-btn {
+  width: 100%;
+  height: 44px;
+  margin-top: 12px;
+  border: 0;
+  border-radius: 11px;
+  background: #111;
+  color: #fff;
+  font-size: 13.5px;
+  font-weight: 700;
+  letter-spacing: -.01em;
+  transition: background .15s ease, opacity .15s ease;
+}
+.lock-btn:hover { background: #2b2b2b; }
+.lock-btn:disabled { opacity: .6; cursor: progress; }
+.lock-remember {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 13px;
+  font-size: 11.5px;
+  color: var(--ink-2);
+  cursor: pointer;
+  user-select: none;
+}
+.lock-remember input { width: 14px; height: 14px; accent-color: #111; cursor: pointer; }
+.lock-foot { margin-top: 22px; padding-top: 16px; border-top: 1px solid var(--line-2); text-align: center; }
+.lock-demo {
+  border: 1px solid var(--line);
+  background: #fff;
+  color: var(--ink-2);
+  font-size: 12px;
+  font-weight: 600;
+  padding: 8px 14px;
+  border-radius: 8px;
+  transition: border-color .15s ease, color .15s ease;
+}
+.lock-demo:hover { border-color: #111; color: var(--ink); }
+.lock-note { font-size: 10.5px; line-height: 1.6; color: var(--muted); margin-top: 12px; }
+@media (max-width: 520px) {
+  .lock-card { padding: 26px 20px 20px; border-radius: 16px; }
+  .lock-card h2 { font-size: 16.5px; }
+}
