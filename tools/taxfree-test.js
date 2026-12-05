@@ -159,6 +159,8 @@ waitReady().then(function () {
   const womenBtn = q('#tfSeg button[data-tf="women"]');
   womenBtn.dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
   check('우먼즈 전환 — 선택 표시', womenBtn.classList.contains('on') && !q('#tfSeg button[data-tf="all"]').classList.contains('on'));
+  check('우먼즈 전환 — aria-pressed', womenBtn.getAttribute('aria-pressed') === 'true' &&
+    q('#tfSeg button[data-tf="all"]').getAttribute('aria-pressed') === 'false');
   check('우먼즈 전환 — 분포 변경', q('#tfSize').textContent !== before, q('#tfSize').textContent.slice(0, 40));
   const womenRow = q('#tfSplit .tf-crow[data-tf="women"]');
   check('비교행 선택도 동기화', womenRow && womenRow.classList.contains('on'));

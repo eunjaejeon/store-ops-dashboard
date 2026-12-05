@@ -341,7 +341,9 @@
     function syncSeg() {
       if (!seg) return;
       [].forEach.call(seg.children, function (b) {
-        if (b.classList) b.classList.toggle('on', b.dataset.tf === state.tfSeg);
+        var on = b.dataset.tf === state.tfSeg;
+        if (b.classList) b.classList.toggle('on', on);
+        b.setAttribute('aria-pressed', on ? 'true' : 'false');
       });
     }
 
