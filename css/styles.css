@@ -874,6 +874,7 @@ body.locked { overflow: hidden; }
   background:
     radial-gradient(120% 90% at 50% 0%, #23231f 0%, #111111 55%, #0b0b0a 100%);
 }
+.btn[hidden] { display: none !important; }
 .lock[hidden] { display: none; }
 .lock-card {
   width: 100%;
