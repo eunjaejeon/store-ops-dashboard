@@ -14,6 +14,8 @@
     week: { a: null, b: null },
     day: { a: null, b: null },
     overlay: { a: null, b: null },
+    zoneView: 'all',
+    cmps: { month: null, week: null, day: null },
     model: null,
     chart: null
   };
@@ -148,17 +150,98 @@
     var cap = cmp.single
       ? '기여도 대신 이 기간 매출 비중을 표시합니다.'
       : '기여도 = 두 기간 증감 절대값 합 중 이 항목의 몫 (상승·하락이 섞이면 부호가 다를 수 있음).';
+    var view = state.zoneView;
     return '<div class="grid grid-2 cmp-grid">' +
       '<div><h4 class="cap strong">카테고리별 매출 비교</h4>' +
       breakdownTable(cmp, cmp.cats, '카테고리') + '</div>' +
-      '<div><h4 class="cap strong">조닝별 매출 비교 <span class="cap" style="font-weight:400">11월 조닝맵 상품명 매칭 기준</span></h4>' +
-      breakdownTable(cmp, cmp.zones, '조닝') + '</div>' +
+      '<div class="cmp-zone-card">' +
+      '<div class="cmp-zone-head">' +
+      '<h4 class="cap strong">조닝별 매출 비교 <span class="cap cmp-zone-src">11월 조닝맵 상품명 매칭 기준</span></h4>' +
+      zoneSeg(view) +
+      '</div>' +
+      '<div class="cmp-zone-body">' + zoneViewBody(cmp, view) + '</div>' +
+      '</div>' +
       '</div>' +
       '<p class="cap cmp-foot">' + cap +
       ' · 조닝 매칭률 ' + MS.pct(cmp.a.agg.rev ? cmp.a.agg.matchedRev / cmp.a.agg.rev : 0, 1) +
       (cmp.single ? '' : ' → ' + MS.pct(cmp.b.agg.rev ? cmp.b.agg.matchedRev / cmp.b.agg.rev : 0, 1)) +
       ' · 조닝맵에 없는 상품은 ‘조닝 미매칭’으로 묶었습니다.' +
       (cmp.hasTaxFree ? '' : ' · 이 데이터에는 tax-free 여부 값이 없습니다.') + '</p>';
+  }
+
+  /* ---------------- 조닝 성별 보기 (전체 / 맨즈 / 우먼즈) ---------------- */
+  function zoneRowsOf(cmp, view) {
+    if (view === 'men') return cmp.zonesMen || [];
+    if (view === 'women') return cmp.zonesWomen || [];
+    if (view === 'shared') return cmp.zonesShared || [];
+    return cmp.zones || [];
+  }
+  function zoneSeg(view) {
+    return '<div class="seg cmp-zone-seg" role="group" aria-label="조닝 성별 보기">' +
+      [['all', '전체'], ['men', '맨즈'], ['women', '우먼즈'], ['shared', 'VP·공용']].map(function (p) {
+        var on = view === p[0];
+        return '<button type="button" data-cmpzone="' + p[0] + '" class="' + (on ? 'on' : '') +
+          '" aria-pressed="' + (on ? 'true' : 'false') + '">' + p[1] + '</button>';
+      }).join('') +
+      '</div>';
+  }
+  function sharedZoneText(meta) {
+    var list = (meta && meta.shared) || [];
+    return list.map(function (z) {
+      return z.label + (z.code ? ' (' + z.code + ')' : '');
+    }).join(', ');
+  }
+  function zoneNote(cmp, view) {
+    var meta = cmp.zoneMeta || {};
+    var counts = {
+      all: (meta.menCount || 0) + (meta.womenCount || 0) + (meta.sharedCount || 0),
+      men: meta.menCount || 0,
+      women: meta.womenCount || 0,
+      shared: meta.sharedCount || 0
+    };
+    var rows = zoneRowsOf(cmp, view);
+    var totals = (meta.totals && meta.totals[view]) || {};
+    var un = (meta.unmatched && meta.unmatched[view]) || {};
+    var sum = totals.a != null ? won(totals.a) : won(rows.reduce(function (s, x) { return s + x.a; }, 0));
+    if (totals.b != null) sum += ' → ' + won(totals.b);
+
+    if (!rows.length) {
+      var who = view === 'men' ? '맨즈' : view === 'women' ? '우먼즈' : 'VP·공용';
+      return who + ' 조닝 매출이 이 기간에 없습니다' +
+        (view !== 'shared' && sharedZoneText(meta) ? ' — 공용 조닝 ' + sharedZoneText(meta) + '은 ‘VP·공용’에서 볼 수 있습니다.' : '.');
+    }
+    if (view === 'all') {
+      return '조닝 ' + counts.all + '개(맨즈 ' + counts.men + ' · 우먼즈 ' + counts.women + ' · 공용 ' + counts.shared + ')' +
+        ' · 합계 ' + sum + ' · 조닝맵에 없는 상품은 ‘조닝 미매칭’으로 묶었습니다.' +
+        (counts.shared ? ' 공용 조닝 ' + sharedZoneText(meta) + ' ' + won((meta.totals.shared || {}).a || 0) + '은 맨즈·우먼즈 보기에서 빠집니다(‘VP·공용’에서 확인).' : '');
+    }
+    if (view === 'shared') {
+      return 'VP·공용 조닝 ' + counts.shared + '개 · 합계 ' + sum +
+        ' · 상품 성별이 섞여 있어 맨즈·우먼즈 보기에서는 뺐습니다.';
+    }
+    return (view === 'men' ? '맨즈' : '우먼즈') + ' 조닝 ' + counts[view] + '개 · 합계 ' + sum +
+      '(미매칭 ' + won(un.a != null ? un.a : 0) + ' 포함)' +
+      (counts.shared ? ' · 공용 조닝 ' + sharedZoneText(meta) + ' ' + won((meta.totals.shared || {}).a || 0) + '은 어느 쪽에도 넣지 않았습니다.' : '.');
+  }
+  function zoneViewBody(cmp, view) {
+    var head = view === 'men' ? '조닝 (맨즈)' : view === 'women' ? '조닝 (우먼즈)' : view === 'shared' ? '조닝 (VP·공용)' : '조닝';
+    return breakdownTable(cmp, zoneRowsOf(cmp, view), head) +
+      '<p class="cap cmp-zone-note">' + esc(zoneNote(cmp, view)) + '</p>';
+  }
+  function updateZoneCard(pane, cmp) {
+    if (!pane || !cmp) return;
+    var card = pane.querySelector('.cmp-zone-card');
+    if (!card) return;
+    var seg = card.querySelector('.cmp-zone-seg');
+    if (seg) {
+      Array.prototype.forEach.call(seg.querySelectorAll('button'), function (b) {
+        var on = b.dataset.cmpzone === state.zoneView;
+        b.classList.toggle('on', on);
+        b.setAttribute('aria-pressed', on ? 'true' : 'false');
+      });
+    }
+    var body = card.querySelector('.cmp-zone-body');
+    if (body) body.innerHTML = zoneViewBody(cmp, state.zoneView);
   }
 
   /* ---------------- 선택 바 ---------------- */
@@ -204,8 +287,9 @@
       var only = months[0];
       state.month = { a: only.key, b: null };
       bar.innerHTML = '<span class="cmp-chip">' + esc(only.label) + ' · ' + only.dayCount + '일</span>' + rangeNote(m);
+      state.cmps.month = m.month(only.key, null);
       body.innerHTML = '<p class="cmp-hint">다른 달 판매 RAW를 추가로 올리면 월간 비교가 활성화됩니다 — 지금은 ' + esc(only.label) + ' 요약입니다.</p>' +
-        compareBody(m.month(only.key, null));
+        compareBody(state.cmps.month);
       return;
     }
     if (!state.month.a || !months.some(function (x) { return x.key === state.month.a; })) state.month.a = months[months.length - 2].key;
@@ -218,6 +302,7 @@
       '<label class="cmp-sel">비교 월 <select class="mini-select" id="cmpMonthB">' + optionsOf(months, state.month.b, monthFmt, state.month.a) + '</select></label>' +
       rangeNote(m);
     var cmp = m.month(state.month.a, state.month.b);
+    state.cmps.month = cmp;
     body.innerHTML = compareBody(cmp);
   }
 
@@ -238,8 +323,9 @@
     if (weeks.length < 2) {
       state.week.b = null;
       bar.innerHTML = '<span class="cmp-chip">' + esc(weeks[0].label) + ' · ' + weeks[0].dayCount + '일</span>' + rangeNote(m);
+      state.cmps.week = m.week(weeks[0].key, null);
       body.innerHTML = '<p class="cmp-hint">주차가 하나뿐입니다 — 판매 RAW를 더 쌓으면 주간 비교가 됩니다. 지금은 ' +
-        esc(weeks[0].label) + ' 요약입니다.</p>' + compareBody(m.week(weeks[0].key, null));
+        esc(weeks[0].label) + ' 요약입니다.</p>' + compareBody(state.cmps.week);
       return;
     }
     bar.innerHTML =
@@ -248,6 +334,7 @@
       '<label class="cmp-sel">비교 주차 <select class="mini-select" id="cmpWeekB">' + optionsOf(weeks, state.week.b, weekFmt, state.week.a) + '</select></label>' +
       '<span class="cap cmp-range">월을 넘나들어 고를 수 있습니다 · 부분 주차는 일평균으로 보세요</span>';
     var cmp = m.week(state.week.a, state.week.b);
+    state.cmps.week = cmp;
     body.innerHTML = compareBody(cmp);
   }
 
@@ -389,7 +476,8 @@
       '<div id="cmpDayTables"></div>';
     drawOverlay();
     var tables = $('cmpDayTables');
-    if (tables) tables.innerHTML = compareBody(m.date(state.day.a, state.day.b));
+    state.cmps.day = m.date(state.day.a, state.day.b);
+    if (tables) tables.innerHTML = compareBody(state.cmps.day);
   }
 
   /* ---------------- 탭 ---------------- */
@@ -454,6 +542,17 @@
     var card = $('compareCard');
     if (!card) return;
     card.addEventListener('click', function (e) {
+      var zb = e.target.closest ? e.target.closest('button[data-cmpzone]') : null;
+      if (zb && zb.dataset.cmpzone) {
+        state.zoneView = zb.dataset.cmpzone;
+        /* 숨은 탭까지 같이 맞춰 두어 탭을 바꿔도 선택한 성별 보기가 유지된다 */
+        var panes = card.querySelectorAll('.cmp-pane');
+        Array.prototype.forEach.call(panes, function (pane) {
+          var paneKey = pane.id === 'cmpWeek' ? 'week' : pane.id === 'cmpDay' ? 'day' : 'month';
+          updateZoneCard(pane, state.cmps[paneKey]);
+        });
+        return;
+      }
       var b = e.target.closest ? e.target.closest('button[data-cmp]') : null;
       if (!b || !b.dataset.cmp) return;
       state.tab = b.dataset.cmp;

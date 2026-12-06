@@ -1109,6 +1109,14 @@ body.locked { overflow: hidden; }
 .cmp-grid { margin-top: 16px; gap: 20px; align-items: start; }
 .cmp-grid h4 { margin-bottom: 8px; }
 .cmp-grid .tbl-wrap { max-height: 380px; }
+.cmp-zone-head {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: 6px 10px; margin-bottom: 8px;
+}
+.cmp-grid .cmp-zone-head h4 { margin-bottom: 0; }
+.cmp-zone-src { font-weight: 400; }
+.cmp-zone-seg button { padding: 3px 9px; font-size: 11px; }
+.cmp-zone-note { margin-top: 8px; line-height: 1.65; }
 .cmp-break th.rowlab { font-size: 12px; }
 .cmp-foot { margin-top: 12px; line-height: 1.7; }
 .cmp-chart { height: 280px; margin-bottom: 4px; }

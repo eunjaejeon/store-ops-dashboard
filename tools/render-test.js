@@ -91,10 +91,26 @@ waitReady().then(() => {
   check('주간 비교 — 주차 선택 4개 이상', qa('#cmpWeekBar select option').length >= 4 &&
     qa('#cmpWeekBody table.data tbody tr').length >= 6, qa('#cmpWeekBar select option').length);
   check('주간 비교 — 조닝 표에 실제 조닝', /NEO GRUNGE|CITY LEISURE/.test(q('#cmpWeekBody').textContent));
+  var weekSelBefore = q('#cmpWeekA').value;
+  var zoneRowsAll = qa('#cmpWeekBody .cmp-zone-body table.data tbody tr').length;
+  q('#cmpWeekBody button[data-cmpzone="men"]').dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+  var zoneRowsMen = qa('#cmpWeekBody .cmp-zone-body table.data tbody tr').length;
+  check('비교 조닝 맨즈 보기 — 남성 조닝만', zoneRowsMen > 0 && zoneRowsMen < zoneRowsAll &&
+    /NEO GRUNGE/.test(q('#cmpWeekBody .cmp-zone-body').textContent) &&
+    !/GIRLISH PUNK|POET GIRL/.test(q('#cmpWeekBody .cmp-zone-body').textContent) &&
+    /맨즈 조닝/.test(q('#cmpWeekBody .cmp-zone-note').textContent),
+    zoneRowsMen + '/' + zoneRowsAll);
+  check('비교 조닝 보기 전환 — 기간 선택 유지', q('#cmpWeekA').value === weekSelBefore &&
+    q('#cmpWeekBody button[data-cmpzone="men"]').classList.contains('on'));
   q('#compareSeg button[data-cmp="day"]').dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
   check('일일 비교 — 겹쳐보기·날짜 선택', !!q('#cmpOverlayChart') && qa('#cmpDayA option').length >= 30 &&
     qa('#cmpDayTables table.data tbody tr').length >= 6, qa('#cmpDayA option').length);
   q('#compareSeg button[data-cmp="month"]').dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+  check('조닝 보기 상태가 탭 전환에도 유지', q('#cmpMonthBody button[data-cmpzone="men"]').classList.contains('on') &&
+    /맨즈 조닝/.test(q('#cmpMonthBody .cmp-zone-note').textContent));
+  q('#cmpMonthBody button[data-cmpzone="all"]').dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+  check('비교 조닝 전체 보기 복귀', /전체/.test(q('#cmpMonthBody button[data-cmpzone="all"]').textContent) &&
+    q('#cmpMonthBody button[data-cmpzone="all"]').classList.contains('on'));
   check('조닝 추이 행', qa('#zoneWeeklyTable tbody tr').length >= 20, qa('#zoneWeeklyTable tbody tr').length);
   check('조닝 매칭률 표시', /매칭률/.test(q('#zoneCoverage').textContent), q('#zoneCoverage').textContent.slice(0, 30));
   var allZoneRows = qa('#zoneWeeklyTable tbody tr').length;

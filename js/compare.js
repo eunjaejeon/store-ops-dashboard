@@ -66,19 +66,29 @@
       try { matcher = MS.Zoning.buildMatcher(opts.zoning); } catch (e) { matcher = null; }
     }
     var zoneInfo = {};
+    var sharedZones = [];
     if (matcher) {
       matcher.zones.forEach(function (z) {
         var full = MS.Zoning.label(z);
-        zoneInfo[z.id] = {
+        var info = {
           id: z.id,
           label: MS.Zoning.nameOfLabel ? MS.Zoning.nameOfLabel(full) : full,
           code: MS.Zoning.code(z),
           gender: z.gender || '공용', fixed: !!z.fixed
         };
+        zoneInfo[z.id] = info;
+        /* 맨즈·우먼즈 어느 쪽에도 넣지 않는 공용 조닝(VP 등) — 주간 분석과 같은 기준 */
+        if (zoneViewOf(info.gender) === 'shared') sharedZones.push({ code: info.code, label: info.label });
       });
     }
 
-    var catOf = [], genOf = [], zoneOf = [];
+    /* 조닝 성별 → 보기 구분. 주간 분석(weekly.js)과 같은 기준:
+       남성 → 맨즈, 우먼 → 우먼즈, 그 밖(공용·VP) → 공용 */
+    function zoneViewOf(g) {
+      return g === '남성' ? 'men' : g === '우먼' ? 'women' : 'shared';
+    }
+
+    var catOf = [], genOf = [], zoneOf = [], grpOf = [];
     for (var i = 0; i < styles.length; i++) {
       var nm = styles[i][1], br = styles[i][2];
       var cg = MS.categoryOf(nm, br), gg = MS.genderOf(br, nm);
@@ -90,12 +100,20 @@
         zid = mm ? mm.zone : null;
       }
       zoneOf.push(zid);
+      /* 조닝 미매칭 행을 성별로 나눌 때 쓰는 상품 성별 구분 — 주간 분석과 같은 기준
+         (공용 잡화는 맨즈가 아니라 기타로 묶는다) */
+      var grp = gg.indexOf('우먼') === 0 ? 'women' : (gg === '맨·공용' ? 'men' : 'etc');
+      if (grp === 'men' && /^(액세서리|양말·삭스|슈즈)$/.test(cg)) grp = 'etc';
+      grpOf.push(grp);
     }
 
     /* 날짜별 1회 집계 — 월·주·일 어느 구간이든 여기서 합산한다 */
     var dayStat = {};
     days.forEach(function (d) {
-      dayStat[d] = { rev: 0, qty: 0, rc: {}, men: 0, women: 0, etc: 0, cats: {}, zones: {}, tfN: 0, tfY: 0 };
+      dayStat[d] = {
+        rev: 0, qty: 0, rc: {}, men: 0, women: 0, etc: 0, cats: {}, zones: {},
+        noneG: { men: 0, women: 0, etc: 0 }, tfN: 0, tfY: 0
+      };
     });
     var tfRows = 0;
     for (var r = 0; r < rows.length; r++) {
@@ -117,6 +135,7 @@
       if (c0) s.cats[c0] = (s.cats[c0] || 0) + rev;
       var z0 = zoneOf[si];
       if (z0) s.zones[z0] = (s.zones[z0] || 0) + rev;
+      else s.noneG[grpOf[si]] += rev;
       var tf = row[9];
       if (tf === 'N') { s.tfN += rev; tfRows++; }
       else if (tf === 'Y') { s.tfY += rev; tfRows++; }
@@ -127,7 +146,11 @@
       if (key && cache[key]) return cache[key];
       var o = {
         days: list.length, rev: 0, qty: 0, receipts: 0,
-        men: 0, women: 0, etc: 0, cats: {}, zones: {}, matchedRev: 0, tfN: 0, tfY: 0
+        men: 0, women: 0, etc: 0, cats: {}, zones: {}, matchedRev: 0, tfN: 0, tfY: 0,
+        /* 조닝 성별 보기 — 존 매출을 성별로 나눠 담고, 미매칭은 상품 성별로 나눈다 */
+        zoneView: { men: {}, women: {}, shared: {} },
+        matchedByView: { men: 0, women: 0, shared: 0 },
+        noneG: { men: 0, women: 0, etc: 0 }
       };
       for (var k = 0; k < list.length; k++) {
         var st = dayStat[list[k]];
@@ -143,8 +166,12 @@
           if (Object.prototype.hasOwnProperty.call(st.zones, ck)) {
             o.zones[ck] = (o.zones[ck] || 0) + st.zones[ck];
             o.matchedRev += st.zones[ck];
+            var vk = zoneViewOf(zoneInfo[ck] ? zoneInfo[ck].gender : '');
+            o.zoneView[vk][ck] = (o.zoneView[vk][ck] || 0) + st.zones[ck];
+            o.matchedByView[vk] += st.zones[ck];
           }
         }
+        o.noneG.men += st.noneG.men; o.noneG.women += st.noneG.women; o.noneG.etc += st.noneG.etc;
         o.tfN += st.tfN; o.tfY += st.tfY;
       }
       o.atv = o.receipts ? o.rev / o.receipts : 0;
@@ -294,20 +321,43 @@
       return list;
     }
 
-    function zoneMapOf(agg) {
+    function zoneMapOf(agg, view) {
+      var src = !view || view === 'all' ? agg.zones
+        : view === 'men' ? agg.zoneView.men
+          : view === 'women' ? agg.zoneView.women : agg.zoneView.shared;
       var m = {};
-      Object.keys(agg.zones).forEach(function (k) { m[k] = agg.zones[k]; });
-      var unmatched = agg.rev - agg.matchedRev;
+      Object.keys(src).forEach(function (k) { m[k] = src[k]; });
+      var unmatched = view === 'men' ? agg.noneG.men
+        : view === 'women' ? agg.noneG.women
+          : view === 'shared' ? 0
+            : (agg.noneG.men + agg.noneG.women + agg.noneG.etc);
       if (unmatched) m._none = unmatched;
       return m;
+    }
+    /* 보기별 합계 — 전체는 전체 매출, 맨즈/우먼즈는 그 성별 존 매출 + 그 성별 상품 미매칭,
+       VP·공용은 공용 존 매출(미매칭 없음) */
+    function zoneViewTotal(agg, view) {
+      if (!view || view === 'all') return agg.rev;
+      if (view === 'men') return agg.matchedByView.men + agg.noneG.men;
+      if (view === 'women') return agg.matchedByView.women + agg.noneG.women;
+      return agg.matchedByView.shared;
     }
     function zoneRowInfo(id) {
       if (id === '_none') return { label: '조닝 미매칭', code: '', gender: '' };
       return zoneInfo[id] || { label: id, code: '', gender: '' };
     }
+    function zoneRowsOf(A, B, view) {
+      var mapA = zoneMapOf(A.agg, view);
+      if (B) return diffRows(mapA, zoneMapOf(B.agg, view), zoneRowInfo);
+      return singleRows(mapA, zoneRowInfo, zoneViewTotal(A.agg, view));
+    }
 
     function compareOf(A, B) {
       var aggA = A.agg, aggB = B ? B.agg : null;
+      var zonesAll = zoneRowsOf(A, B, 'all');
+      var zonesMen = zoneRowsOf(A, B, 'men');
+      var zonesWomen = zoneRowsOf(A, B, 'women');
+      var zonesShared = zoneRowsOf(A, B, 'shared');
       var out = {
         single: !B,
         a: { key: A.key, name: A.name, sub: A.sub, days: A.days, partial: !!A.partial, complete: A.complete !== false, agg: aggA },
@@ -315,12 +365,41 @@
         metrics: metricsOf(aggA, aggB),
         cats: B ? diffRows(aggA.cats, aggB.cats, function (k) { return { label: k }; })
           : singleRows(aggA.cats, function (k) { return { label: k }; }, aggA.rev),
-        zones: B ? diffRows(zoneMapOf(aggA), zoneMapOf(aggB), zoneRowInfo)
-          : singleRows(zoneMapOf(aggA), zoneRowInfo, aggA.rev),
+        zones: zonesAll,
+        zonesMen: zonesMen,
+        zonesWomen: zonesWomen,
+        zonesShared: zonesShared,
+        zonesByView: { all: zonesAll, men: zonesMen, women: zonesWomen, shared: zonesShared },
+        zoneMeta: {
+          menCount: countZones('men'),
+          womenCount: countZones('women'),
+          sharedCount: sharedZones.length,
+          shared: sharedZones,
+          totals: {
+            all: { a: zoneViewTotal(aggA, 'all'), b: aggB ? zoneViewTotal(aggB, 'all') : null },
+            men: { a: zoneViewTotal(aggA, 'men'), b: aggB ? zoneViewTotal(aggB, 'men') : null },
+            women: { a: zoneViewTotal(aggA, 'women'), b: aggB ? zoneViewTotal(aggB, 'women') : null },
+            shared: { a: aggA.matchedByView.shared, b: aggB ? aggB.matchedByView.shared : null }
+          },
+          unmatched: {
+            all: { a: aggA.noneG.men + aggA.noneG.women + aggA.noneG.etc, b: aggB ? aggB.noneG.men + aggB.noneG.women + aggB.noneG.etc : null },
+            men: { a: aggA.noneG.men, b: aggB ? aggB.noneG.men : null },
+            women: { a: aggA.noneG.women, b: aggB ? aggB.noneG.women : null }
+          }
+        },
         hasTaxFree: tfRows > 0,
         matchedShare: { a: aggA.rev ? aggA.matchedRev / aggA.rev : 0, b: aggB && aggB.rev ? aggB.matchedRev / aggB.rev : 0 }
       };
       return out;
+    }
+
+    /* 성별 보기에 속한 조닝 개수(매출 유무와 무관하게 조닝맵 기준) */
+    function countZones(view) {
+      var n = 0;
+      Object.keys(zoneInfo).forEach(function (k) {
+        if (zoneViewOf(zoneInfo[k].gender) === view) n++;
+      });
+      return n;
     }
 
     function monthItem(key) {
