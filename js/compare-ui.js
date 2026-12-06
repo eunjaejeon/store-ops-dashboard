@@ -24,10 +24,15 @@
       return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c];
     });
   }
-  function won(v) { return MS.wonShort(v) + '원'; }
+  function won(v) {
+    var a = Math.abs(v || 0);
+    var sign = v < 0 ? '−' : '';
+    if (a < 10000) return sign + MS.num(Math.round(a)) + '원';
+    return sign + MS.num(Math.round(a / 10000)) + '만원';
+  }
   function signedWon(v) {
     if (!v) return '0원';
-    return (v > 0 ? '+' : '−') + MS.wonShort(Math.abs(v)) + '원';
+    return (v > 0 ? '+' : '−') + won(Math.abs(v));
   }
   function rateText(r) {
     if (r == null) return '—';
@@ -75,7 +80,7 @@
       '<b>' + won(B.rev) + '</b>' +
       '<span class="' + clsOf(d) + '">' + esc(cmp.a.name) + ' 대비 ' + signedWon(d) +
       (r != null ? ' (' + rateText(r) + ')' : '') + '</span></div>' +
-      '<div><span class="cap">객단가</span>' + won(A.atv) + ' → <b>' + won(B.atv) + '</b></div>' +
+      '<div><span class="cap">객단가</span>' + MS.num(Math.round(A.atv)) + '원 → <b>' + MS.num(Math.round(B.atv)) + '원</b></div>' +
       '<div><span class="cap">일평균 매출</span>' + won(A.dailyAvg) + ' → <b>' + won(B.dailyAvg) + '</b></div>' +
       (partial.length ? '<p class="cmp-warn">⚠ ' + esc(partial.join(' · ')) + ' 집계라 기간 길이가 다릅니다 — 총액보다 <b>일평균·객단가</b>로 보세요.</p>' : '') +
       '</div>';
@@ -368,8 +373,7 @@
       (twoMonths
         ? '<span class="cmp-arrow">vs</span><label class="cmp-sel">비교 월 <select class="mini-select" id="cmpOverlayB">' +
           optionsOf(m.months, state.overlay.b, monthFmt, state.overlay.a) + '</select></label>'
-        : '<span class="cap cmp-range">다른 달 RAW를 올리면 두 달을 겹쳐 볼 수 있습니다</span>') +
-      '<span class="cap cmp-range">월별 일별 추이 겹쳐보기</span>';
+        : '<span class="cap cmp-range">다른 달 RAW를 올리면 두 달을 겹쳐 볼 수 있습니다</span>');
     body.innerHTML =
       '<div class="chart-wrap cmp-chart"><canvas id="cmpOverlayChart"></canvas></div>' +
       '<p class="cap" id="cmpOverlayNote"></p>' +

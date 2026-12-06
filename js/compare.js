@@ -217,7 +217,8 @@
         a: a == null ? 0 : a,
         b: hasB ? b : null,
         delta: hasB ? b - a : null,
-        rate: hasB ? rateOf(a, b) : null
+        /* 비중은 %p 차이만 의미가 있어 증감률은 두지 않는다 */
+        rate: hasB && unit !== 'share' ? rateOf(a, b) : null
       };
     }
 
@@ -352,14 +353,20 @@
         day: { a: null, b: null }, overlay: { a: null, b: null }
       };
       if (months.length) {
-        d.month.b = months[months.length - 1].key;
-        d.month.a = months.length > 1 ? months[months.length - 2].key : months[0].key;
+        /* 최근 두 달 — 두 달 다 3일 이상이면 그 둘, 아니면 그냥 최근 두 달 */
+        var usable = months.filter(function (m) { return m.dayCount >= 3; });
+        var pick = usable.length >= 2 ? usable : months;
+        d.month.b = pick[pick.length - 1].key;
+        d.month.a = pick.length > 1 ? pick[pick.length - 2].key : pick[0].key;
         d.overlay.b = d.month.b;
-        d.overlay.a = months.length > 1 ? d.month.a : null;
+        d.overlay.a = pick.length > 1 ? d.month.a : (months.length > 1 ? months[months.length - 2].key : null);
       }
       if (weeks.length) {
-        d.week.b = weeks[weeks.length - 1].key;
-        d.week.a = weeks.length > 1 ? weeks[weeks.length - 2].key : weeks[0].key;
+        /* 완전한 주차가 둘 이상이면 완전 주차끼리, 아니면 최근 두 주차 */
+        var full = weeks.filter(function (w) { return w.complete; });
+        var wpick = full.length >= 2 ? full : weeks;
+        d.week.b = wpick[wpick.length - 1].key;
+        d.week.a = wpick.length > 1 ? wpick[wpick.length - 2].key : wpick[0].key;
       }
       if (dayList.length >= 2) {
         var last = dayList[dayList.length - 1];
