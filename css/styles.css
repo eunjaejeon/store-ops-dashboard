@@ -304,6 +304,22 @@ table.data.pair-detail td .sub { display: block; font-weight: 400; color: var(--
 .alert.red .head { color: var(--red); }
 .alert.green .head { color: var(--green); }
 .alert-note { font-size: 11.5px; color: var(--muted); padding: 0 2px 8px; }
+
+/* 보기 탭 — 실제값 · 1안 · 2안 · 3안 · 저장 대안 */
+.view-bar { padding: 9px 12px; gap: 10px; }
+.view-bar .seg { flex-wrap: wrap; }
+.view-bar .seg button { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.view-bar .seg button.on { color: #fff; }
+.view-bar .vbadge {
+  font-size: 9.5px; font-weight: 800; line-height: 15px; padding: 0 4px; border-radius: 4px;
+  background: var(--line-2); color: var(--ink-2);
+}
+.view-bar .vbadge.ok { background: var(--green-bg); color: var(--green); }
+.view-bar .vbadge.warn { background: #fdf3e2; color: var(--amber); }
+.view-bar .vbadge.err { background: var(--red-bg); color: var(--red); }
+.view-bar .vbadge.off { background: #f2f1ee; color: var(--muted); font-weight: 600; }
+.view-bar .seg button.on .vbadge { background: rgba(255,255,255,.2); color: #fff; }
+.view-bar .cap { max-width: 46ch; line-height: 1.45; }
 .alert ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 5px; max-height: 220px; overflow: auto; }
 .alert li {
   font-size: 12.5px; color: var(--ink-2); display: flex; gap: 8px; align-items: baseline;

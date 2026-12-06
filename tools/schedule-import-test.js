@@ -301,4 +301,153 @@ ok('이름·직급만 붙여넣으면 조건 유지',
   bare.staff[0].allowed.middle === false && eqList(bare.staff[0].fixedOff, [1]) && bare.staff[0].targetHours === 32,
   JSON.stringify(bare.staff[0].allowed) + ' / ' + JSON.stringify(bare.staff[0].fixedOff));
 
+/* ================= 5. 해당 주 실제값 · 자동 대안 · 저장 대안 ================= */
+console.log('— 주차별 보기 (실제값 · 3안 · 저장 대안)');
+
+/* 5-1. 시트 이름으로 주차 읽기 · 지금 보고 있는 주의 시트를 먼저 고른다 */
+ok('탭 이름 1207 → 12/07 주', S.sheetWeekKey('1207', 2026) === '2026-12-07', S.sheetWeekKey('1207', 2026));
+ok('탭 이름 12/07 → 12/07 주', S.sheetWeekKey('12/07', 2026) === '2026-12-07', S.sheetWeekKey('12/07', 2026));
+ok('탭 이름 2026-11-30 → 11/30 주', S.sheetWeekKey('2026-11-30', 2026) === '2026-11-30', S.sheetWeekKey('2026-11-30', 2026));
+ok('탭 이름 무관(메모) → 주차 없음', S.sheetWeekKey('메모', 2026) === '');
+
+const twoSheets = [{ name: '1130', rows: OLD_ROWS }, { name: '1207', rows: ROWS }];
+const at1207 = S.pickWWSSheet(twoSheets, { year: 2026, weekStart: '2026-12-07' });
+ok('보고 있는 주(12/07)의 시트를 고름', at1207 && at1207.name === '1207' && at1207.matchedCurrentWeek === true,
+  at1207 && at1207.name + ' / ' + at1207.matchedCurrentWeek);
+const at1130 = S.pickWWSSheet(twoSheets, { year: 2026, weekStart: '2026-11-30' });
+ok('보고 있는 주(11/30)의 시트를 고름', at1130 && at1130.name === '1130' && at1130.matchedCurrentWeek === true,
+  at1130 && at1130.name);
+const noMatch = S.pickWWSSheet(twoSheets, { year: 2026, weekStart: '2026-12-14' });
+ok('맞는 시트가 없으면 최신 주차로', noMatch && noMatch.name === '1207' && noMatch.matchedCurrentWeek === false,
+  noMatch && noMatch.name);
+ok('고른 시트의 주차', at1130 && at1130.weekStart === '2026-11-30', at1130 && at1130.weekStart);
+
+/* 5-2. 불러오기 — 그 주의 실제값과 업로드 원본을 보관한다 */
+const st5 = {
+  weekStart: '2026-11-30',
+  staff: [S.makeStaff({ name: '김하늘', role: 'SM' }), S.makeStaff({ name: '이도윤', role: 'FM' })],
+  weeks: { '2026-11-30': { '김하늘': ['open', 'off', 'off', 'off', 'off', 'off', 'off'] } },
+  needs: [],
+  targets: {},
+  templates: JSON.parse(JSON.stringify(MS.TEMPLATES))
+};
+S.migrateViews(st5);
+const parsed5 = S.parseWWSTable(ROWS, { year: 2026 });
+const expect5 = (parsed5.shifts['김하늘'] || []).map(function (id) { return id || 'off'; });
+const imp5 = S.applyWwsImport(st5, parsed5, { sheet: '1207', file: '샘플.xlsx' });
+const actInfo = S.actualInfo(st5, '2026-12-07');
+ok('불러온 주가 실제값으로 등록', imp5.actual === true && actInfo.exists && actInfo.from === 'import',
+  actInfo.from + ' / ' + actInfo.exists);
+ok('업로드 원본 보관', !!S.importedWeek(st5, '2026-12-07') &&
+  S.importedWeek(st5, '2026-12-07').assign['김하늘'].join(',') === expect5.join(','),
+  JSON.stringify(S.importedWeek(st5, '2026-12-07') && S.importedWeek(st5, '2026-12-07').assign['김하늘']));
+ok('업로드 원본에 시트 이름·목표 매출', S.importedWeek(st5, '2026-12-07').sheet === '1207' &&
+  S.importedWeek(st5, '2026-12-07').targets['2026-12-12'] === 45000000);
+ok('방금 불러온 배정과 일치', S.weekMatchesImport(st5, '2026-12-07') === true);
+
+/* 5-3. 실제값 불러오기가 다른 주로 넘어가지 않는다 */
+const r5 = S.restoreWeek(st5, '2026-12-07');
+ok('업로드본 복원 — 주를 옮기지 않음', r5.source === 'import' && st5.weekStart === '2026-12-07',
+  r5.source + ' / ' + st5.weekStart);
+ok('업로드본 복원 — 그 주 배정 그대로', st5.weeks['2026-12-07']['김하늘'].join(',') === expect5.join(','),
+  (st5.weeks['2026-12-07']['김하늘'] || []).join(','));
+ok('업로드본 없는 주는 복원하지 않음', S.restoreWeek(st5, '2026-12-14').source === 'none');
+ok('시드 주(11/30)가 아니면 11/30으로 튀지 않음', st5.weekStart === '2026-12-07', st5.weekStart);
+
+/* 5-4. 자동 생성 3안 — 실제값은 그대로, 안들은 서로 다르다 */
+const NEEDS5 = [
+  { open: 3, middle: 1, close: 3 }, { open: 3, middle: 1, close: 3 },
+  { open: 3, middle: 1, close: 3 }, { open: 3, middle: 1, close: 3 },
+  { open: 3, middle: 1, close: 4 }, { open: 4, middle: 1, close: 3 },
+  { open: 4, middle: 0, close: 4 }
+];
+function mk5(name, role, o) {
+  return S.makeStaff(Object.assign({ name: name, role: role, targetHours: MS.ROLE_HOURS[role] }, o || {}));
+}
+const roster5 = [
+  mk5('김하늘', 'SM'), mk5('이도윤', 'FM', { fixedOff: [4, 0] }), mk5('박서연', 'FM', { fixedOff: [2, 5] }),
+  mk5('최지호', 'VM', { fixedOff: [6, 0] }), mk5('정민수', 'LD'),
+  mk5('강예린', 'FT'), mk5('김도현', 'FT'), mk5('문지훈', 'FT'), mk5('서하늘', 'FT'),
+  mk5('오세훈', 'FT', { fixedOff: [0] }), mk5('장예은', 'FT'), mk5('한지우', 'FT'),
+  mk5('고은채', 'PT30', { fixedOff: [1, 3, 6] }), mk5('권민재', 'PT30'), mk5('김서영', 'PT30'),
+  mk5('안소희', 'PT30'), mk5('정하늘', 'PT30'),
+  mk5('서민아', 'PT20'), mk5('장태윤', 'PT20', { fixedOff: [1, 3, 4] }),
+  mk5('노아라', 'PT20', { onlyDays: [6, 0, 1] }), mk5('배주혁', 'PT20'),
+  mk5('백승호', 'SPT', { fixedOff: [0, 6], onlyDays: [1, 2, 3, 4, 5] })
+];
+const view5 = { weekStart: '2026-12-07', staff: roster5, needs: NEEDS5, targets: {}, templates: MS.TEMPLATES };
+
+/* 5-3에서 만든 상태(업로드본)에 3안을 생성한다 */
+st5.staff = roster5;
+st5.needs = NEEDS5;
+S.setActual(st5, '2026-12-07', S.cloneAssign(st5.weeks['2026-12-07']), { from: 'import', sheet: '1207' });
+const before5 = JSON.stringify(S.cloneAssign(st5.weeks['2026-12-07']));
+const variants5 = S.autoVariants(st5, '2026-12-07', { count: 3 });
+ok('자동 생성 3안', variants5.length === 3 && variants5.every(function (v) { return v.assign && v.summary; }), variants5.length + '개');
+const diffCells = function (a, b) {
+  let n = 0;
+  Object.keys(a || {}).forEach(function (k) {
+    if (k.charAt(0) === '_') return;
+    for (let d = 0; d < 7; d++) if ((a[k] || [])[d] !== (b[k] || [])[d]) n++;
+  });
+  return n;
+};
+ok('1안 ≠ 2안', diffCells(variants5[0].assign, variants5[1].assign) > 0, diffCells(variants5[0].assign, variants5[1].assign) + '칸');
+ok('2안 ≠ 3안', diffCells(variants5[1].assign, variants5[2].assign) > 0, diffCells(variants5[1].assign, variants5[2].assign) + '칸');
+ok('1안 ≠ 3안', diffCells(variants5[0].assign, variants5[2].assign) > 0, diffCells(variants5[0].assign, variants5[2].assign) + '칸');
+ok('3안 모두 하드 제약 위반 0', variants5.every(function (v) { return v.summary.errors === 0; }),
+  variants5.map(function (v) { return v.summary.errors; }).join('/'));
+ok('3안 모두 주 최소 시간 미달 없음', variants5.every(function (v) { return v.summary.shortStaff === 0; }),
+  variants5.map(function (v) { return v.summary.shortStaff; }).join('/'));
+ok('생성 전 실제값 그대로', JSON.stringify(S.cloneAssign(S.actualOf(st5, '2026-12-07').assign)) === before5);
+
+S.replaceAutoVariants(st5, '2026-12-07', variants5);
+ok('보기 목록 = 실제값 + 3안', S.viewList(st5, '2026-12-07').map(function (r) { return r.label; }).join(',') === '실제값,1안,2안,3안',
+  S.viewList(st5, '2026-12-07').map(function (r) { return r.label; }).join(','));
+S.selectView(st5, '2026-12-07', 'auto2');
+ok('2안 보기로 전환 = 그 안의 배정', st5.weeks['2026-12-07'] === S.viewById(st5, '2026-12-07', 'auto2').assign);
+ok('2안으로 바꿔도 실제값 그대로',
+  JSON.stringify(S.cloneAssign(S.actualOf(st5, '2026-12-07').assign)) === before5 &&
+  S.actualInfo(st5, '2026-12-07').from === 'import');
+
+/* 5-5. 대안 저장 — 다시 자동 생성해도 남는다 */
+const saved5 = S.saveVariant(st5, '2026-12-07', '내가 고른 2안');
+ok('대안 저장', saved5 && saved5.label === '내가 고른 2안' && saved5.assign['김하늘'], saved5 && saved5.label);
+const again5 = S.autoVariants(st5, '2026-12-07', { count: 3 });
+S.replaceAutoVariants(st5, '2026-12-07', again5);
+const labels5 = S.viewList(st5, '2026-12-07').map(function (r) { return r.label; });
+ok('재자동생성 후에도 저장 대안 유지', labels5.indexOf('내가 고른 2안') >= 0, labels5.join(','));
+ok('자동 안은 3개로 교체', labels5.filter(function (l) { return /^[123]안$/.test(l); }).length === 3, labels5.join(','));
+ok('저장 대안 내용 그대로', S.viewById(st5, '2026-12-07', saved5.id).assign['김하늘'].join(',') === saved5.assign['김하늘'].join(','));
+S.selectView(st5, '2026-12-07', saved5.id);
+ok('저장 대안 불러오기', st5.weeks['2026-12-07'] === S.viewById(st5, '2026-12-07', saved5.id).assign);
+
+/* 5-5b. 손봐 둔 자동 안은 재자동생성 때 버리지 않고 수정본으로 저장 */
+S.selectView(st5, '2026-12-07', 'auto1');
+st5.weeks['2026-12-07']['김하늘'] = ['off', 'off', 'off', 'off', 'off', 'off', 'off'];
+const again6 = S.autoVariants(st5, '2026-12-07', { count: 3 });
+S.replaceAutoVariants(st5, '2026-12-07', again6);
+const rescued = S.viewList(st5, '2026-12-07').filter(function (r) { return /수정본/.test(r.label); });
+ok('고쳐 둔 안은 수정본으로 보관', rescued.length === 1, rescued.map(function (r) { return r.label; }).join(','));
+ok('수정본에 고친 내용이 들어 있음', rescued[0] && rescued[0].assign['김하늘'][0] === 'off',
+  rescued[0] && JSON.stringify(rescued[0].assign['김하늘']));
+ok('수정본이 생겨도 저장 대안 유지', S.viewList(st5, '2026-12-07').some(function (r) { return r.id === saved5.id; }));
+
+/* 5-6. 실제값으로 적용 · 삭제 */
+S.selectView(st5, '2026-12-07', saved5.id);
+const board5 = st5.weeks['2026-12-07'];
+S.setActual(st5, '2026-12-07', S.cloneAssign(board5), { from: 'manual' });
+ok('실제값으로 적용', S.actualInfo(st5, '2026-12-07').from === 'manual' &&
+  S.actualInfo(st5, '2026-12-07').assign['김하늘'].join(',') === saved5.assign['김하늘'].join(','));
+ok('실제값으로 적용해도 저장 대안 남음', S.viewList(st5, '2026-12-07').some(function (r) { return r.id === saved5.id; }));
+ok('삭제 후 목록에서 빠짐', S.deleteVariant(st5, '2026-12-07', saved5.id) === true &&
+  !S.viewList(st5, '2026-12-07').some(function (r) { return r.id === saved5.id; }));
+ok('실제값은 삭제 불가(목록에 실제값 유지)', S.viewList(st5, '2026-12-07')[0].kind === 'actual');
+
+/* 예전 저장본(보기 없음) → 지금 작업판을 실제값으로 옮긴다 */
+const old5 = { weekStart: '2026-12-07', staff: roster5, weeks: { '2026-12-07': { '김하늘': ['open', 'open', 'open', 'open', 'open', 'off', 'off'] } } };
+S.migrateViews(old5);
+ok('예전 저장본 마이그레이션', S.actualInfo(old5, '2026-12-07').from === 'manual' && old5.weeks['2026-12-07']['김하늘'][0] === 'open',
+  S.actualInfo(old5, '2026-12-07').from);
+
 console.log('\n' + (process.exitCode ? '일부 실패' : '전체 통과'));

@@ -270,6 +270,81 @@ waitReady().then(() => {
     (q('#schedAlert').textContent.match(/관리자\(SM·MMC·FM\) 미배치/g) || []).length >= 14,
     (q('#schedAlert').textContent.match(/관리자\(SM·MMC·FM\) 미배치/g) || []).length);
 
+  // ---- 보기 탭: 실제값 · 1안·2안·3안 · 대안 저장 ----
+  const SU = window.MS.ScheduleUI;
+  const W = window.MS.Sched;
+  const st = SU.state();
+  window.prompt = () => '내가 고른 안';
+  window.confirm = () => true;
+
+  check('보기 탭 — 실제값 탭 표시', qa('#schedViewTabs button[data-view]').length >= 1 &&
+    /실제값/.test(q('#schedViewTabs').textContent), q('#schedViewTabs').textContent.trim());
+  check('보기 버튼 3개(저장·적용·삭제)', !!q('#btnSaveVariant') && !!q('#btnApplyActual') && !!q('#btnDeleteVariant'));
+  check('기본 실제값 버튼 라벨', /11\/30 실제값/.test(q('#btnRestore').textContent), q('#btnRestore').textContent);
+
+  // 실제값을 고정해 둔 뒤 3안 생성 — 실제값은 절대 바뀌지 않는다
+  W.setActual(st, st.weekStart, W.cloneAssign(st.weeks[st.weekStart]), { from: 'import', sheet: '1207' });
+  SU.render();
+  const actualSnap = JSON.stringify(W.cloneAssign(W.actualOf(st, st.weekStart).assign));
+  q('#btnAuto').dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+  check('자동 생성 → 1안·2안·3안 탭', ['auto1', 'auto2', 'auto3'].every((id) => !!q('#schedViewTabs button[data-view="' + id + '"]')),
+    q('#schedViewTabs').textContent.trim());
+  check('자동 생성 후 1안 선택', q('#schedViewTabs button[data-view="auto1"]').classList.contains('on'));
+  check('자동 생성 후에도 실제값 그대로', JSON.stringify(W.cloneAssign(W.actualOf(st, st.weekStart).assign)) === actualSnap);
+  check('안마다 요약 배지', qa('#schedViewTabs .vbadge').length >= 3, qa('#schedViewTabs .vbadge').length);
+  const v1 = W.viewById(st, st.weekStart, 'auto1').assign;
+  const v2 = W.viewById(st, st.weekStart, 'auto2').assign;
+  const v3 = W.viewById(st, st.weekStart, 'auto3').assign;
+  check('1안·2안·3안이 서로 다름', JSON.stringify(v1) !== JSON.stringify(v2) &&
+    JSON.stringify(v2) !== JSON.stringify(v3) && JSON.stringify(v1) !== JSON.stringify(v3));
+  check('1안·2안·3안 모두 위반 0건', ['auto1', 'auto2', 'auto3'].every((id) => {
+    const b = q('#schedViewTabs button[data-view="' + id + '"]');
+    return b && /✓/.test(b.textContent);
+  }), q('#schedViewTabs').textContent.trim());
+
+  // 대안 저장 → 다시 자동 생성해도 남는다
+  q('#btnSaveVariant').dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+  const savedBtn = Array.from(qa('#schedViewTabs button[data-view^="saved"]'))
+    .filter((b) => /내가 고른 안/.test(b.textContent))[0];
+  check('대안 저장 — 저장 목록에 추가', !!savedBtn && /내가 고른 안/.test(savedBtn.textContent), savedBtn && savedBtn.textContent);
+  const savedId = savedBtn && savedBtn.dataset.view;
+  const savedSnap = savedId ? JSON.stringify(W.viewById(st, st.weekStart, savedId).assign) : '';
+  q('#btnAuto').dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+  check('재자동생성 후에도 저장 대안 유지', !!q('#schedViewTabs button[data-view="' + savedId + '"]'),
+    q('#schedViewTabs').textContent.trim());
+  check('저장 대안 내용 그대로', JSON.stringify(W.viewById(st, st.weekStart, savedId).assign) === savedSnap);
+  q('#schedViewTabs button[data-view="' + savedId + '"]').dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+  check('저장 대안 불러오기', q('#schedViewTabs button[data-view="' + savedId + '"]').classList.contains('on'));
+  q('#schedViewTabs button[data-view="actual"]').dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+  check('실제값 탭 복귀', st.weeks[st.weekStart] === W.actualOf(st, st.weekStart).assign);
+  check('실제값 탭 = 실제값 배정', JSON.stringify(W.cloneAssign(st.weeks[st.weekStart])) === actualSnap);
+
+  // 대안 삭제
+  q('#schedViewTabs button[data-view="' + savedId + '"]').dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+  q('#btnDeleteVariant').dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+  check('대안 삭제', !q('#schedViewTabs button[data-view="' + savedId + '"]'), q('#schedViewTabs').textContent.trim());
+
+  // ---- 실제값 불러오기: 업로드한 주에서 11/30으로 넘어가지 않는다 ----
+  const board7 = {};
+  st.staff.slice(0, 4).forEach((s) => { board7[s.name] = ['open', 'off', 'open', 'off', 'open', 'off', 'off']; });
+  st.weekStart = '2026-12-07';
+  W.setActual(st, '2026-12-07', board7, { from: 'import', sheet: '1207' });
+  st.importedWeeks = st.importedWeeks || {};
+  st.importedWeeks['2026-12-07'] = {
+    week: '2026-12-07', sheet: '1207', at: '', targets: {}, assign: W.cloneAssign(board7)
+  };
+  SU.render();
+  check('업로드한 주에서는 버튼 라벨이 그 주로', /12\/7 업로드본/.test(q('#btnRestore').textContent), q('#btnRestore').textContent);
+  q('#btnRestore').dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+  check('실제값 불러오기가 11/30으로 넘어가지 않음', st.weekStart === '2026-12-07', st.weekStart);
+  // 손댄 뒤 다시 불러오면 업로드본으로 복원되고 주는 그대로
+  const firstName = st.staff[0].name;
+  st.weeks['2026-12-07'][firstName] = ['off', 'off', 'off', 'off', 'off', 'off', 'off'];
+  q('#btnRestore').dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+  check('업로드본으로 복원', (st.weeks['2026-12-07'][firstName] || [])[0] === 'open',
+    JSON.stringify(st.weeks['2026-12-07'][firstName]));
+  check('복원 후에도 주 유지', st.weekStart === '2026-12-07', st.weekStart);
+
   if (errors.length) {
     console.log('\nJS 오류:');
     errors.slice(0, 12).forEach((e) => console.log('  ' + e.slice(0, 400)));

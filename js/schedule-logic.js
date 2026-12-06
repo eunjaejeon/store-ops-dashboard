@@ -520,8 +520,16 @@
     var staff = (state.staff || []).slice();
     var DM = MS.DUTY_MANAGERS || ['SM', 'MMC', 'FM'];
     var DEC = MS.DEC_TARGETS || {};
-    var rndSeed = 20261207;
+    var rndSeed = ((+opts.seed || 20261207) % 2147483648) || 20261207;
     function rnd() { rndSeed = (rndSeed * 1103515245 + 12345) % 2147483648; return rndSeed / 2147483648; }
+
+    /* 대안 성향 — 시드만 바꾸면 거의 같은 표가 나오므로, 시간대·휴무 선호를 조금씩 달리한다.
+       하드 제약(가능 시프트·가능 요일·고정휴무·마오 등)은 그대로 지킨다. */
+    var BIAS = [
+      { kind: {}, weekend: 0 },                         // 1안 — 기본
+      { kind: { open: 7, middle: 2 }, weekend: -1 },     // 2안 — 오픈·미들 쪽, 평일 근무 선호
+      { kind: { close: 7, middle: 2 }, weekend: 3 }      // 3안 — 마감·주말 보강
+    ][Math.max(0, Math.min(2, +opts.variant || 0))];
 
     var assign = {}, byName = {};
     staff.forEach(function (s) { assign[s.name] = ['', '', '', '', '', '', '']; byName[s.name] = s; });
@@ -778,7 +786,7 @@
         if (!lens.length) return;
         if (maoBlock(s, sl.d, sl.k)) return;
         var left = availLeft(s, sl.d), rem = plan[s.name].length;
-        var sc = urgency(s, sl.d) * 100 + varietyScore(s, sl.k) + rnd() * 1.5;
+        var sc = urgency(s, sl.d) * 100 + varietyScore(s, sl.k) + rnd() * 1.5 + (BIAS.kind[sl.k] || 0);
         // 남은 근무일수를 다 채워야 하는 직원, 가용 요일이 좁은 직원을 먼저
         if (rem >= left) sc += 60;
         else sc += (7 - left) * 4;
@@ -794,6 +802,7 @@
     function dayWeight(d) {
       var dow = dowAt(d);
       var w = (dow === 0 || dow === 6) ? 2 : 0;
+      if (dow === 0 || dow === 6) w += BIAS.weekend;
       return w + ((+DEC[dates[d]] || 0) / 5e7);
     }
     function putExtra(s, len) {
@@ -810,6 +819,7 @@
             + dayWeight(d) * 2
             + varietyScore(s, kind)
             + offDayPenalty(s, d)
+            + (BIAS.kind[kind] || 0)
             + rnd();
           if (sc > pickSc) { pickSc = sc; pick = { d: d, kind: kind }; }
         }
@@ -916,6 +926,7 @@
             + dayWeight(d) * 2
             + varietyScore(s, kind)
             + offDayPenalty(s, d)
+            + (BIAS.kind[kind] || 0)
             + rnd();
           if (sc > bestSc) { bestSc = sc; best = { d: d, kind: kind, len: len }; }
         }
@@ -2007,25 +2018,373 @@
     return res;
   };
 
-  /* 여러 시트 중 WWS 시트를 고르고, 여럿이면 가장 최신 주차 탭을 쓴다 */
+  /* 시트 이름에서 주차를 읽는다 — '1207' · '12/07' · '2026-12-07' 같은 탭 이름 */
+  S.sheetWeekKey = function (name, year) {
+    var s = String(name == null ? '' : name).trim();
+    if (!s) return '';
+    var y = +year || S.parseKey(S.toKey(new Date())).getFullYear();
+    var m = s.match(/^(\d{4})\s*[.\-/]\s*(\d{1,2})\s*[.\-/]\s*(\d{1,2})$/);
+    if (m) return S.weekStartOf(m[1] + '-' + pad2n(+m[2]) + '-' + pad2n(+m[3]));
+    m = s.match(/^(\d{1,2})\s*[.\-/]\s*(\d{1,2})$/);
+    if (m) return S.weekStartOf(y + '-' + pad2n(+m[1]) + '-' + pad2n(+m[2]));
+    m = s.match(/^(\d{2})(\d{2})$/);
+    if (m) return S.weekStartOf(y + '-' + pad2n(+m[1]) + '-' + pad2n(+m[2]));
+    return '';
+  };
+
+  /* 여러 시트 중 WWS 시트를 고른다.
+     opts.weekStart(지금 보고 있는 주차)와 같은 시트가 있으면 그것을 먼저 쓰고,
+     없을 때만 가장 최신 주차 탭을 쓴다. */
   S.pickWWSSheet = function (sheets, opts) {
+    opts = opts || {};
+    var want = opts.weekStart || '';
+    var year = +opts.year || S.parseKey(want || S.toKey(new Date())).getFullYear();
     var cands = [];
     (sheets || []).forEach(function (sh, i) {
       var rows = (sh && sh.rows) || [];
       if (!S.looksLikeWWS(rows)) return;
       var parsed = S.parseWWSTable(rows, opts);
       if (!parsed.staff.length) return;
-      cands.push({ name: sh.name, rows: rows, parsed: parsed, index: i });
+      var wk = parsed.weekStart || S.sheetWeekKey(sh.name, year);
+      var fill = 0;
+      Object.keys(parsed.shifts || {}).forEach(function (n) {
+        (parsed.shifts[n] || []).forEach(function (id) { if (id && !S.isOff(id)) fill++; });
+      });
+      cands.push({ name: sh.name, rows: rows, parsed: parsed, index: i, weekStart: wk, fill: fill });
     });
     if (!cands.length) return null;
-    cands.sort(function (a, b) {
-      var ak = a.parsed.weekStart || '', bk = b.parsed.weekStart || '';
-      if (ak !== bk) return ak < bk ? 1 : -1;
-      return b.index - a.index;
-    });
-    var picked = cands[0];
-    picked.otherSheets = cands.slice(1).map(function (c) { return c.name; });
+
+    var picked = null, matched = false;
+    if (want) {
+      var digits = want.replace(/-/g, '').slice(4);   // '1207'
+      var slash = digits.slice(0, 2) + '/' + digits.slice(2);
+      var same = cands.filter(function (c) { return c.weekStart === want; });
+      if (same.length) {
+        same.sort(function (a, b) {
+          var ae = (a.name === digits || a.name === slash) ? 1 : 0;
+          var be = (b.name === digits || b.name === slash) ? 1 : 0;
+          if (ae !== be) return be - ae;
+          if (a.fill !== b.fill) return b.fill - a.fill;
+          return a.index - b.index;
+        });
+        picked = same[0];
+        matched = true;
+      }
+    }
+    if (!picked) {
+      cands.sort(function (a, b) {
+        var ak = a.weekStart || '', bk = b.weekStart || '';
+        if (ak !== bk) return ak < bk ? 1 : -1;
+        return b.index - a.index;
+      });
+      picked = cands[0];
+    }
+    picked.otherSheets = cands.filter(function (c) { return c !== picked; }).map(function (c) { return c.name; });
+    picked.matchedCurrentWeek = matched;
     return picked;
+  };
+
+  /* ---------- 주차별 보기 — 실제값 · 자동 대안 · 저장 대안 ----------
+     state.weeks[주차]      : 지금 화면에서 고친 작업판 (기존 경로 그대로)
+     state.views[주차].actual    : 그 주의 실제값 (업로드한 WWS · 11/30 시드 등)
+     state.views[주차].variants  : 자동 생성 1~3안 + 사용자가 저장한 대안
+     보기를 고르면 그 보기의 assign 객체를 state.weeks[주차]에 그대로 물려
+     셀 수정이 그 보기에 반영되고, 자동 생성을 다시 돌려도 실제값·저장 대안은 남는다. */
+  S.VIEW_KEEP = 24;
+
+  S.cloneAssign = function (map) {
+    var out = {};
+    Object.keys(map || {}).forEach(function (k) {
+      if (k.charAt(0) === '_') return;
+      out[k] = (map[k] || []).slice(0, 7);
+    });
+    return out;
+  };
+
+  S.hasAssign = function (map) {
+    return Object.keys(map || {}).some(function (k) {
+      return k.charAt(0) !== '_' && (map[k] || []).some(Boolean);
+    });
+  };
+
+  S.weekViews = function (state, week) {
+    if (!state) return null;
+    var w = week || state.weekStart;
+    if (!w) return null;
+    state.views = state.views || {};
+    var v = state.views[w];
+    if (!v) v = state.views[w] = { active: 'actual', actual: null, variants: [] };
+    if (!Array.isArray(v.variants)) v.variants = [];
+    if (!v.active) v.active = 'actual';
+    return v;
+  };
+
+  S.actualOf = function (state, week) {
+    var v = S.weekViews(state, week);
+    var a = v && v.actual;
+    if (!a || !a.assign) return null;
+    return a;
+  };
+
+  /* 실제값 등록 여부 — 파일에서 불러왔거나(import·seed) 값이 들어 있으면 등록 */
+  S.actualInfo = function (state, week) {
+    var a = S.actualOf(state, week);
+    if (!a) return { exists: false, from: '', sheet: '', at: '' };
+    var exists = !!a.from || S.hasAssign(a.assign);
+    return { exists: exists, from: a.from || '', sheet: a.sheet || '', file: a.file || '', at: a.at || '', assign: a.assign };
+  };
+
+  S.setActual = function (state, week, assign, meta) {
+    meta = meta || {};
+    var v = S.weekViews(state, week);
+    v.actual = {
+      assign: assign || {},
+      from: meta.from || 'manual',
+      sheet: meta.sheet || '',
+      file: meta.file || '',
+      at: meta.at || new Date().toISOString()
+    };
+    if (v.active !== 'actual') {
+      v.active = 'actual';
+    }
+    state.weeks[week] = v.actual.assign;
+    return v.actual;
+  };
+
+  /* 보기 목록 — 항상 실제값이 첫 번째, 그 뒤로 1안·2안·3안, 저장 대안 순 */
+  S.viewList = function (state, week) {
+    var v = S.weekViews(state, week);
+    var info = S.actualInfo(state, week);
+    var out = [{
+      id: 'actual', kind: 'actual',
+      label: info.exists ? '실제값' : '실제값(미등록)',
+      exists: info.exists, from: info.from, sheet: info.sheet, at: info.at,
+      assign: info.assign || null
+    }];
+    (v.variants || []).forEach(function (x) {
+      out.push({
+        id: x.id, kind: x.kind || 'auto', label: x.label || '대안',
+        exists: true, at: x.at || '', assign: x.assign, summary: x.summary || null
+      });
+    });
+    return out;
+  };
+
+  S.viewById = function (state, week, id) {
+    if (!id) return null;
+    var list = S.viewList(state, week);
+    for (var i = 0; i < list.length; i++) if (list[i].id === id) return list[i];
+    return null;
+  };
+
+  S.activeViewId = function (state, week) {
+    var v = S.weekViews(state, week);
+    return v ? v.active : '';
+  };
+
+  /* 보기 전환 — 그 보기의 배정 객체를 작업판으로 그대로 쓴다 */
+  S.selectView = function (state, week, id) {
+    var w = week || state.weekStart;
+    var rec = S.viewById(state, w, id);
+    if (!rec || !rec.assign) return null;
+    var v = S.weekViews(state, w);
+    v.active = id;
+    state.weeks[w] = rec.assign;
+    state.weekStart = w;
+    return rec;
+  };
+
+  S.assignSig = function (map) {
+    var c = S.cloneAssign(map);
+    return Object.keys(c).sort().map(function (k) { return k + ':' + (c[k] || []).join(','); }).join('|');
+  };
+
+  /* 자동 생성 대안 교체 — 저장한 대안(kind:'saved')은 그대로 두고,
+     지난 안을 손봐 둔 것이 있으면 버리지 않고 '수정본' 저장 대안으로 남긴다. */
+  S.replaceAutoVariants = function (state, week, list) {
+    var v = S.weekViews(state, week);
+    var at = new Date().toISOString();
+    var d = new Date();
+    var hh = ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2);
+    var kept = [], rescued = [];
+    (v.variants || []).forEach(function (x) {
+      if (x.kind === 'saved') { kept.push(x); return; }
+      if (x.kind === 'auto' && x.sig && x.sig !== S.assignSig(x.assign) && S.hasAssign(x.assign)) {
+        var rec = {
+          id: 'saved' + x.id + d.getTime().toString(36),
+          kind: 'saved', label: x.label + ' 수정본 (' + hh + ')',
+          assign: S.cloneAssign(x.assign), at: at, from: x.id,
+          summary: S.summaryOfAssign(state, week, x.assign)
+        };
+        kept.push(rec); rescued.push(x.label);
+      }
+    });
+    var autos = (list || []).map(function (x, i) {
+      return {
+        id: 'auto' + (i + 1), kind: 'auto', label: (i + 1) + '안',
+        assign: x.assign, summary: x.summary || null, at: x.at || at,
+        sig: S.assignSig(x.assign)
+      };
+    });
+    v.variants = autos.concat(kept);
+    v.rescued = rescued;
+    return v;
+  };
+
+  /* 지금 화면의 작업판을 저장 대안으로 보관 (스냅샷) */
+  S.saveVariant = function (state, week, label, meta) {
+    meta = meta || {};
+    var w = week || state.weekStart;
+    var v = S.weekViews(state, w);
+    var n = (v.variants || []).filter(function (x) { return x.kind === 'saved'; }).length;
+    var d = new Date();
+    var hh = ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2);
+    var rec = {
+      id: 'saved' + d.getTime().toString(36) + Math.floor(Math.random() * 1000).toString(36),
+      kind: 'saved',
+      label: label || ('저장 #' + (n + 1) + ' (' + hh + ')'),
+      assign: S.cloneAssign(state.weeks[w] || {}),
+      summary: null,
+      from: v.active,
+      at: meta.at || d.toISOString()
+    };
+    rec.summary = S.summaryOfAssign(state, w, rec.assign);
+    v.variants.push(rec);
+    var saved = v.variants.filter(function (x) { return x.kind === 'saved'; });
+    if (saved.length > S.VIEW_KEEP) {
+      var drop = saved.slice(0, saved.length - S.VIEW_KEEP).map(function (x) { return x.id; });
+      v.variants = v.variants.filter(function (x) { return drop.indexOf(x.id) < 0; });
+    }
+    return rec;
+  };
+
+  S.deleteVariant = function (state, week, id) {
+    var v = S.weekViews(state, week);
+    var before = v.variants.length;
+    v.variants = v.variants.filter(function (x) { return x.id !== id; });
+    if (before !== v.variants.length && v.active === id) {
+      v.active = 'actual';
+      if (v.actual && v.actual.assign) state.weeks[week] = v.actual.assign;
+    }
+    return before !== v.variants.length;
+  };
+
+  /* 보기 요약 — 위반 수·인원 편차·총 시간 (탭 배지·비교용) */
+  S.summaryOfAssign = function (state, week, assign) {
+    var vs = {
+      staff: state.staff || [], assign: assign || {},
+      needs: state.needs || [], templates: state.templates || []
+    };
+    var res = S.validate(vs, week);
+    var st = S.dayStats(vs, week);
+    var hours = 0, shifts = 0, short = 0;
+    (state.staff || []).forEach(function (s) {
+      var h = 0;
+      (assign[s.name] || []).forEach(function (id) { if (!S.isOff(id)) { h += S.hours(id); shifts++; } });
+      hours += h;
+      if (h + 0.01 < S.baseMinHours(s)) short++;
+    });
+    var gap = 0;
+    var days = st.map(function (d) {
+      var nd = (state.needs || [])[d.dow] || {};
+      var needTotal = (nd.open || 0) + (nd.middle || 0) + (nd.close || 0);
+      var diff = d.total - needTotal;
+      gap += Math.abs(diff);
+      return { date: d.date, total: d.total, need: needTotal, diff: diff, hours: +d.hours.toFixed(1) };
+    });
+    return {
+      errors: res.counts.error, warns: res.counts.warn,
+      hours: +hours.toFixed(1), shifts: shifts, shortStaff: short, gap: gap, days: days
+    };
+  };
+
+  /* 자동 생성 3안 — 시드와 배치 성향만 달리해 서로 다른 대안을 만든다 */
+  S.autoVariants = function (state, weekStart, opts) {
+    opts = opts || {};
+    var base = +opts.seed || 20261207;
+    var n = Math.max(1, Math.min(5, opts.count || 3));
+    var out = [];
+    for (var i = 0; i < n; i++) {
+      var assign = S.autoGenerate(state, weekStart, { seed: base + i * 7919, variant: i });
+      assign._dirty = true;
+      out.push({ assign: assign, summary: S.summaryOfAssign(state, weekStart, assign), variant: i });
+    }
+    return out;
+  };
+
+  /* 저장본을 읽은 뒤 — 활성 보기의 배정을 작업판과 다시 이어 붙이고,
+     보기 정보가 없는 예전 저장본은 지금 작업판을 실제값으로 옮겨 둔다 */
+  S.migrateViews = function (state) {
+    if (!state) return state;
+    state.views = state.views || {};
+    state.weeks = state.weeks || {};
+    var dw = (MS.DEFAULT_WEEK && MS.DEFAULT_WEEK.start) || '';
+    Object.keys(state.weeks).forEach(function (w) {
+      var v = state.views[w];
+      if (!v) {
+        v = state.views[w] = { active: 'actual', actual: null, variants: [] };
+        var imp = state.importedWeeks && state.importedWeeks[w];
+        var from = imp ? 'import' : '';
+        if (!from && w === dw && dw.assign) {
+          // 기본 자료 그대로인 주만 'seed' — 자동 생성·수정을 거쳤으면 직접 관리한 실제값
+          from = S.assignSig(dw.assign) === S.assignSig(state.weeks[w]) ? 'seed' : 'manual';
+        }
+        if (!from && S.hasAssign(state.weeks[w])) from = 'manual';
+        v.actual = {
+          assign: S.cloneAssign(state.weeks[w] || {}),
+          from: from,
+          sheet: (imp && imp.sheet) || '',
+          file: (imp && imp.file) || '',
+          at: (imp && imp.at) || ''
+        };
+      }
+      if (!Array.isArray(v.variants)) v.variants = [];
+      var rec = v.active === 'actual' ? v.actual
+        : (v.variants || []).filter(function (x) { return x.id === v.active; })[0];
+      if (rec && rec.assign) state.weeks[w] = rec.assign;
+      else v.active = 'actual';
+    });
+    Object.keys(state.views).forEach(function (w) {
+      var v = state.views[w];
+      if (!state.weeks[w]) state.weeks[w] = (v.actual && v.actual.assign) || {};
+    });
+    return state;
+  };
+
+  /* 현재 주에 업로드된 원본이 있으면 그대로 다시 불러오고,
+     없으면 시드(기본 실제값)가 있는 주에서만 불러온다. 주를 옮기지 않는다. */
+  S.restoreWeek = function (state, week) {
+    if (!state) return { source: 'none', week: '' };
+    var w = week || state.weekStart;
+    var dw = (MS.DEFAULT_WEEK && MS.DEFAULT_WEEK.start) || '';
+    var rec = (state.importedWeeks && state.importedWeeks[w]) || null;
+    if (rec) {
+      var assign = {};
+      var cur = state.weeks[w] || {};
+      Object.keys(cur).forEach(function (k) {
+        if (k.charAt(0) === '_' || rec.assign[k]) return;
+        assign[k] = (cur[k] || []).slice(0, 7);
+      });
+      Object.keys(rec.assign || {}).forEach(function (k) { assign[k] = (rec.assign[k] || []).slice(0, 7); });
+      assign._dirty = true;
+      state.weeks[w] = assign;
+      state.targets = state.targets || {};
+      Object.keys(rec.targets || {}).forEach(function (d) { state.targets[d] = rec.targets[d]; });
+      S.setActual(state, w, assign, { from: 'import', sheet: rec.sheet, file: rec.file, at: rec.at });
+      state.weekStart = w;
+      return { source: 'import', week: w, record: rec, assign: assign };
+    }
+    if (dw && dw.start === w) {
+      var map = {};
+      (state.staff || []).forEach(function (s) {
+        map[s.name] = ((dw.assign || {})[s.name] || ['', '', '', '', '', '', '']).slice(0, 7);
+      });
+      state.weeks[w] = map;
+      S.setActual(state, w, map, { from: 'seed', at: new Date().toISOString() });
+      state.weekStart = w;
+      return { source: 'seed', week: w, assign: map };
+    }
+    return { source: 'none', week: w };
   };
 
   /* ---------- 붙여넣기 ---------- */
@@ -2141,6 +2500,59 @@
     return { staff: list, added: added, kept: kept, renamed: renamed, absent: absent };
   };
 
+  /* 업로드한 WWS 원본을 주차별로 보관 — 언제든 그 주 그대로 다시 불러올 수 있다 */
+  S.IMPORT_KEEP = 12;
+  S.rememberImportedWeek = function (state, parsed, meta) {
+    meta = meta || {};
+    if (!state || !parsed) return null;
+    var week = parsed.weekStart || meta.week || state.weekStart;
+    if (!week) return null;
+    state.importedWeeks = state.importedWeeks || {};
+    var src = (state.weeks && state.weeks[week]) || {};
+    var targets = {};
+    S.datesOf(week).forEach(function (d) {
+      if (state.targets && state.targets[d] != null) targets[d] = state.targets[d];
+    });
+    var rec = {
+      week: week,
+      sheet: meta.sheet || '',
+      file: meta.file || '',
+      at: meta.at || new Date().toISOString(),
+      staffCount: (parsed.staff || []).length,
+      assign: S.cloneAssign(src),
+      targets: targets
+    };
+    state.importedWeeks[week] = rec;
+    var keys = Object.keys(state.importedWeeks).sort(function (a, b) {
+      var aa = state.importedWeeks[a].at || '', bb = state.importedWeeks[b].at || '';
+      if (aa !== bb) return aa < bb ? -1 : 1;
+      return a < b ? -1 : 1;
+    });
+    while (keys.length > S.IMPORT_KEEP) delete state.importedWeeks[keys.shift()];
+    return rec;
+  };
+
+  S.importedWeek = function (state, week) {
+    if (!state || !state.importedWeeks) return null;
+    var w = week || state.weekStart;
+    return (w && state.importedWeeks[w]) || null;
+  };
+
+  /* 지금 작업판이 업로드본과 같은지 (같으면 복원해도 바뀌는 것이 없다) */
+  S.weekMatchesImport = function (state, week) {
+    var rec = S.importedWeek(state, week);
+    if (!rec) return false;
+    var cur = (state.weeks && state.weeks[week]) || {};
+    var names = Object.keys(rec.assign || {});
+    if (!names.length) return false;
+    for (var i = 0; i < names.length; i++) {
+      var a = (rec.assign[names[i]] || []).join('|');
+      var b = (cur[names[i]] || []).join('|');
+      if (a !== b) return false;
+    }
+    return true;
+  };
+
   /* WWS 파일을 현재 상태에 적용한다 (UI·테스트 공용).
      반영: 매출 목표 · 직원 명단 · 이번 주 배정 · 빠진 기본 시프트 템플릿
      유지: 기존 직원의 수기 설정 전부, 파일에 없는 직원과 그 배정 */
@@ -2149,10 +2561,8 @@
     if (!state || !parsed) return null;
     state.weeks = state.weeks || {};
     state.targets = state.targets || {};
-    var week = parsed.weekStart || state.weekStart;
+    var week = parsed.weekStart || opts.week || state.weekStart;
     var merge = S.mergeImportedStaff(state.staff || [], parsed.staff || []);
-    var incomingNames = {};
-    (parsed.staff || []).forEach(function (s) { incomingNames[s.name] = 1; });
 
     // 이름이 바뀐 직원 — 모든 주차의 배정 키를 옮긴다
     merge.renamed.forEach(function (r) {
@@ -2184,6 +2594,10 @@
     state.weekStart = week;
     state.weeks[week] = map;
     Object.keys(parsed.targets || {}).forEach(function (d) { state.targets[d] = parsed.targets[d]; });
+    // 그 주의 실제값으로 등록하고, 업로드 원본도 함께 보관한다
+    var at = opts.at || new Date().toISOString();
+    S.setActual(state, week, map, { from: 'import', sheet: opts.sheet, file: opts.file, at: at });
+    var imported = S.rememberImportedWeek(state, parsed, { week: week, sheet: opts.sheet, file: opts.file, at: at });
 
     // 시프트 템플릿 — 사용자가 고친 정의는 그대로 두고 빠진 기본 템플릿만 채운다
     var tplAdded = 0;
@@ -2202,7 +2616,9 @@
       absent: merge.absent,
       renamed: merge.renamed,
       targets: Object.keys(parsed.targets || {}).length,
-      templatesAdded: tplAdded
+      templatesAdded: tplAdded,
+      imported: !!imported,
+      actual: true
     };
   };
 

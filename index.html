@@ -8,7 +8,7 @@
 <meta name="description" content="무신사스탠다드 성수이로점 주간 조닝 추이·매출 분석 대시보드와 WWS/DWS 스케줄 자동화, 차주 레이아웃 도구" />
 <link rel="preconnect" href="https://cdn.jsdelivr.net" />
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" />
-<link rel="stylesheet" href="css/styles.css?v=20261207k" />
+<link rel="stylesheet" href="css/styles.css?v=20261207l" />
 </head>
 <body>
 
@@ -504,8 +504,8 @@
           <div class="spacer"></div>
           <button class="btn ghost small" id="btnImportWws" title="WWS 시트(.xlsx·.xls·.csv·.tsv)에서 직원·시프트·목표 매출 불러오기">WWS 불러오기</button>
           <input type="file" id="wwsFile" accept=".xlsx,.xls,.csv,.tsv" hidden>
-          <button class="btn small" id="btnAuto">자동 생성</button>
-          <button class="btn ghost small" id="btnRestore">WWS 실제값</button>
+          <button class="btn small" id="btnAuto" title="서로 다른 1안·2안·3안을 한 번에 만듭니다 (실제값은 그대로)">자동 생성</button>
+          <button class="btn ghost small" id="btnRestore" title="이 주에 업로드한 WWS 원본을 그대로 다시 불러옵니다">WWS 실제값</button>
           <button class="btn ghost small" id="btnClear">전체 비우기</button>
           <div class="seg" id="exportSeg">
             <button data-export="tsv" class="on">TSV 복사</button>
@@ -513,6 +513,15 @@
             <button data-export="xlsx">XLSX</button>
             <button data-export="dws">DWS 서식</button>
           </div>
+        </div>
+
+        <div class="sched-bar view-bar">
+          <div class="seg" id="schedViewTabs" role="tablist" aria-label="이 주의 근무표 보기"></div>
+          <span class="cap" id="schedViewInfo"></span>
+          <div class="spacer"></div>
+          <button class="btn ghost small" id="btnSaveVariant" title="지금 보고 있는 안을 이 주의 저장 목록에 영구 보관합니다">대안 저장</button>
+          <button class="btn ghost small" id="btnApplyActual" title="지금 보고 있는 안을 이 주의 실제값으로 등록합니다">실제값으로 적용</button>
+          <button class="btn ghost small" id="btnDeleteVariant" title="지금 보고 있는 대안을 삭제합니다 (실제값은 삭제 불가)">대안 삭제</button>
         </div>
 
         <div class="kpi-grid" id="schedKpi"></div>
@@ -590,6 +599,9 @@
             <b style="color:var(--ink)">마오 차단</b> — 마감 다음 날 오픈이 배정되면 빨간 경고가 뜨고, 자동 생성은 마오가 생기지 않도록 배치합니다.
             <b style="color:var(--ink)">고정휴무·희망휴무</b>는 근무 배정 시 즉시 충돌로 표시됩니다.
             <b style="color:var(--ink)">DWS 서식</b>은 선택한 날짜의 출근·퇴근·휴게·실근무 표를 그대로 뽑아 DWS에 붙여넣을 수 있습니다.
+            <b style="color:var(--ink)">실제값 · 대안</b> 탭에서 그 주의 실제값(업로드본·기본 자료)과 자동 생성 <b style="color:var(--ink)">1안·2안·3안</b>, 저장해 둔 대안을 바로 오가며 볼 수 있습니다 —
+            자동 생성은 실제값을 건드리지 않고, 마음에 드는 안은 <b style="color:var(--ink)">대안 저장</b>으로 그 주에 남겨 두면 다시 생성해도 사라지지 않습니다.
+            여러 탭이 있는 WWS 파일은 지금 보고 있는 주차의 탭을 먼저 읽습니다.
             <b style="color:var(--ink)">WWS 불러오기</b>는 시트의 <b style="color:var(--ink)">매출목표·직원 이름·사번 명단·시프트 템플릿</b>만 반영하고,
             표에서 수기로 맞춘 <b style="color:var(--ink)">가능 시프트·고정휴무·희망휴무·가능 요일·주 최소/주 최대 시간·메모</b>는 그대로 둡니다(새 직원만 파일 기본값으로 추가).
             메모의 <b style="color:var(--ink)">'주말 불가 / 월화 오픈 6시간만 / 수목금 8시간'</b>처럼 요일별 시프트 종류·길이도 읽어 자동 생성과 검증에 적용하고,
@@ -704,30 +716,30 @@
 <script src="vendor/chart.umd.min.js"></script>
 <script src="vendor/xlsx.full.min.js"></script>
 <!-- 공개 데이터 (조닝맵·도면) -->
-<script src="data/zoning-seed.js?v=20261207k"></script>
-<script src="data/floorplan-data.js?v=20261207k"></script>
+<script src="data/zoning-seed.js?v=20261207l"></script>
+<script src="data/floorplan-data.js?v=20261207l"></script>
 <!-- 잠금 해제 전에는 데모가 기본값입니다. 실데이터는 data/encrypted-bundle.json 을
      비밀번호로 풀어 js/auth-lock.js 가 넣습니다. -->
-<script src="data/demo/store-demo.js?v=20261207k"></script>
-<script src="data/demo/sales-demo.js?v=20261207k"></script>
-<script src="data/demo/vm-demo.js?v=20261207k"></script>
-<script src="data/demo/zoning-demo.js?v=20261207k"></script>
-<script src="data/demo/floorplan-demo.js?v=20261207k"></script>
-<script src="js/store-config.js?v=20261207k"></script>
-<script src="js/engine.js?v=20261207k"></script>
-<script src="js/recommend.js?v=20261207k"></script>
-<script src="js/schedule-logic.js?v=20261207k"></script>
-<script src="js/zoning.js?v=20261207k"></script>
-<script src="js/floorplan.js?v=20261207k"></script>
-<script src="js/vm.js?v=20261207k"></script>
-<script src="js/weekly.js?v=20261207k"></script>
-<script src="js/compare.js?v=20261207k"></script>
-<script src="js/dashboard.js?v=20261207k"></script>
-<script src="js/schedule-ui.js?v=20261207k"></script>
-<script src="js/vm-ui.js?v=20261207k"></script>
-<script src="js/weekly-ui.js?v=20261207k"></script>
-<script src="js/compare-ui.js?v=20261207k"></script>
-<script src="js/auth-lock.js?v=20261207k"></script>
-<script src="js/app.js?v=20261207k"></script>
+<script src="data/demo/store-demo.js?v=20261207l"></script>
+<script src="data/demo/sales-demo.js?v=20261207l"></script>
+<script src="data/demo/vm-demo.js?v=20261207l"></script>
+<script src="data/demo/zoning-demo.js?v=20261207l"></script>
+<script src="data/demo/floorplan-demo.js?v=20261207l"></script>
+<script src="js/store-config.js?v=20261207l"></script>
+<script src="js/engine.js?v=20261207l"></script>
+<script src="js/recommend.js?v=20261207l"></script>
+<script src="js/schedule-logic.js?v=20261207l"></script>
+<script src="js/zoning.js?v=20261207l"></script>
+<script src="js/floorplan.js?v=20261207l"></script>
+<script src="js/vm.js?v=20261207l"></script>
+<script src="js/weekly.js?v=20261207l"></script>
+<script src="js/compare.js?v=20261207l"></script>
+<script src="js/dashboard.js?v=20261207l"></script>
+<script src="js/schedule-ui.js?v=20261207l"></script>
+<script src="js/vm-ui.js?v=20261207l"></script>
+<script src="js/weekly-ui.js?v=20261207l"></script>
+<script src="js/compare-ui.js?v=20261207l"></script>
+<script src="js/auth-lock.js?v=20261207l"></script>
+<script src="js/app.js?v=20261207l"></script>
 </body>
 </html>
