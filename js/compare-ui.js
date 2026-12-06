@@ -83,7 +83,8 @@
       '<span class="' + clsOf(d) + '">' + esc(cmp.a.name) + ' 대비 ' + signedWon(d) +
       (r != null ? ' (' + rateText(r) + ')' : '') + '</span></div>' +
       '<div><span class="cap">객단가</span>' + MS.num(Math.round(A.atv)) + '원 → <b>' + MS.num(Math.round(B.atv)) + '원</b></div>' +
-      '<div><span class="cap">일평균 매출</span>' + won(A.dailyAvg) + ' → <b>' + won(B.dailyAvg) + '</b></div>' +
+      (cmp.a.days === 1 && cmp.b.days === 1 ? '' :
+        '<div><span class="cap">일평균 매출</span>' + won(A.dailyAvg) + ' → <b>' + won(B.dailyAvg) + '</b></div>') +
       (partial.length ? '<p class="cmp-warn">⚠ ' + esc(partial.join(' · ')) + ' 집계라 기간 길이가 다릅니다 — 총액보다 <b>일평균·객단가</b>로 보세요.</p>' : '') +
       '</div>';
   }
