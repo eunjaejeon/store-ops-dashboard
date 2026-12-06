@@ -370,6 +370,10 @@
   /* 그날 그 시간대·길이로 넣을 수 있는 시프트 id (없으면 '') */
   S.tplShift = function (s, dateKey, kind, len) {
     var dow = S.dowOf(dateKey);
+    // 가능 시프트(오픈/미들/마감 체크)는 자동 생성의 모든 배치·보정 단계에 걸리는 하드 제약이다.
+    // 여기 한 곳에서 막아 두면 fillSlot·topUp·fixSameDay·fixOtherDay·마오·다양성 스왑·weekendFix
+    // 어디서 시프트 id를 만들든 불가 시간대는 나오지 않는다.
+    if (!S.canKind(s, kind)) return '';
     if (kind === 'close' && s.noCloseByDay && s.noCloseByDay[dow]) return '';
     if (S.isFixed4(s) && kind !== 'open') return '';
     // 오전 4시간(spt4)은 SPT·4시간 고정 직원만 — 그 외는 마감 4시간만 쓴다
@@ -1984,6 +1988,119 @@
     return out;
   };
 
+  /* ---------- WWS 불러오기 — 명단만 반영, 수기 설정은 보존 ----------
+     기존 직원은 사번(없으면 이름)으로 찾아 다음 '명단 정보'만 갱신한다.
+       이름 · 사번 · 직급 · 입사일
+     표에서 직접 맞춰 둔 근무 조건은 절대 건드리지 않는다.
+       가능 시프트(allowed) · 고정휴무 · 희망휴무 · 가능요일 · 메모 · 주 최소/최대 시간
+       (targetHours · minHours · maxHours) · 마감 불가 · 시작 시각 · 마오 허용 · 이력(pref/history)
+     파일에만 있는 직원은 그 직원의 기본값으로 새로 추가한다. */
+  var IMPORT_IDENTITY = ['empNo', 'hired', 'role'];
+  S.mergeImportedStaff = function (current, incoming) {
+    var list = (current || []).slice();
+    var added = [], kept = [], renamed = [], byName = {}, byEmp = {};
+    list.forEach(function (s) {
+      byName[s.name] = s;
+      if (s.empNo) byEmp[String(s.empNo)] = s;
+    });
+    var seen = {};
+    (incoming || []).forEach(function (n) {
+      var src = S.makeStaff(n);
+      if (!src.name) return;
+      var cur = (src.empNo && byEmp[String(src.empNo)]) || byName[src.name] || null;
+      if (!cur) {                                   // 새 직원 — 파일 기본값으로 추가
+        list.push(src);
+        byName[src.name] = src;
+        if (src.empNo) byEmp[String(src.empNo)] = src;
+        added.push(src.name);
+        seen[src.name] = 1;
+        return;
+      }
+      seen[cur.name] = 1;
+      var from = cur.name;
+      IMPORT_IDENTITY.forEach(function (k) {
+        if (src[k]) cur[k] = src[k];
+      });
+      if (src.name !== cur.name) {                  // 사번으로 찾았는데 이름이 바뀐 경우
+        delete byName[from];
+        cur.name = src.name;
+        byName[src.name] = cur;
+        renamed.push({ from: from, to: src.name });
+        delete seen[from];
+        seen[cur.name] = 1;
+      }
+      if (cur.empNo) byEmp[String(cur.empNo)] = cur;
+      kept.push(cur.name);
+    });
+    var absent = list.filter(function (s) { return !seen[s.name]; }).map(function (s) { return s.name; });
+    return { staff: list, added: added, kept: kept, renamed: renamed, absent: absent };
+  };
+
+  /* WWS 파일을 현재 상태에 적용한다 (UI·테스트 공용).
+     반영: 매출 목표 · 직원 명단 · 이번 주 배정 · 빠진 기본 시프트 템플릿
+     유지: 기존 직원의 수기 설정 전부, 파일에 없는 직원과 그 배정 */
+  S.applyWwsImport = function (state, parsed, opts) {
+    opts = opts || {};
+    if (!state || !parsed) return null;
+    state.weeks = state.weeks || {};
+    state.targets = state.targets || {};
+    var week = parsed.weekStart || state.weekStart;
+    var merge = S.mergeImportedStaff(state.staff || [], parsed.staff || []);
+    var incomingNames = {};
+    (parsed.staff || []).forEach(function (s) { incomingNames[s.name] = 1; });
+
+    // 이름이 바뀐 직원 — 모든 주차의 배정 키를 옮긴다
+    merge.renamed.forEach(function (r) {
+      Object.keys(state.weeks).forEach(function (w) {
+        var wk = state.weeks[w];
+        if (!wk || !wk[r.from]) return;
+        if (!wk[r.to]) wk[r.to] = wk[r.from];
+        delete wk[r.from];
+      });
+    });
+
+    // 이번 주 배정 — 파일에 있는 직원만 파일 값으로 바꾸고, 나머지는 그대로 둔다
+    var old = state.weeks[week] || {};
+    var keep = {};
+    merge.staff.forEach(function (s) { keep[s.name] = 1; });
+    var map = {};
+    Object.keys(old).forEach(function (k) {
+      if (k.charAt(0) === '_' || !keep[k]) return;
+      map[k] = old[k];
+    });
+    (parsed.staff || []).forEach(function (s) {
+      var row = ((parsed.shifts || {})[s.name] || []).map(function (id) { return id || 'off'; });
+      while (row.length < 7) row.push('off');
+      map[s.name] = row.slice(0, 7);
+    });
+    map._dirty = true;
+
+    state.staff = merge.staff;
+    state.weekStart = week;
+    state.weeks[week] = map;
+    Object.keys(parsed.targets || {}).forEach(function (d) { state.targets[d] = parsed.targets[d]; });
+
+    // 시프트 템플릿 — 사용자가 고친 정의는 그대로 두고 빠진 기본 템플릿만 채운다
+    var tplAdded = 0;
+    if (Array.isArray(state.templates)) {
+      var base = JSON.parse(JSON.stringify(MS.TEMPLATES || []));
+      var before = state.templates.length;
+      S.migrateTemplates(state.templates, base);
+      tplAdded = state.templates.length - before;
+      MS.TEMPLATES = state.templates;
+    }
+
+    return {
+      week: week,
+      added: merge.added,
+      kept: merge.kept,
+      absent: merge.absent,
+      renamed: merge.renamed,
+      targets: Object.keys(parsed.targets || {}).length,
+      templatesAdded: tplAdded
+    };
+  };
+
   /* 이름 기준 병합 — 새 이름은 추가, 같은 이름은 조건 갱신 */
   S.mergeStaffList = function (current, incoming, mode) {
     var list = current || [];
@@ -2004,11 +2121,18 @@
       cur.role = src.role;
       if (src.empNo) cur.empNo = src.empNo;
       if (src.hired) cur.hired = src.hired;
-      cur.fixedOff = src.fixedOff;
-      cur.onlyDays = src.onlyDays;
-      cur.allowed = src.allowed;
-      cur.memo = src.memo || cur.memo;
-      cur.maoAllowed = src.maoAllowed;
+      // 줄에 근무 조건이 적혀 있을 때만 조건을 갱신한다.
+      // 이름·직급만 적은 줄이면 표에서 수기로 맞춘 조건을 그대로 둔다.
+      var hasCond = !!src.memo || src.fixedOff.length || (src.onlyDays && src.onlyDays.length) ||
+        (src.reqOff && src.reqOff.length) ||
+        src.allowed.open === false || src.allowed.middle === false || src.allowed.close === false;
+      if (hasCond) {
+        cur.fixedOff = src.fixedOff;
+        cur.onlyDays = src.onlyDays;
+        cur.allowed = src.allowed;
+        cur.memo = src.memo || cur.memo;
+        cur.maoAllowed = src.maoAllowed;
+      }
       var merge = (cur.reqOff || []).slice();
       (src.reqOff || []).forEach(function (d) { if (merge.indexOf(d) < 0) merge.push(d); });
       cur.reqOff = merge;

@@ -814,32 +814,27 @@
     var parsed = cand.parsed || S.parseWWSTable(cand.rows, { year: year });
     if (!parsed.staff.length) { MS.toast('시트에서 직원을 찾지 못했습니다.', 'bad'); return; }
 
-    var incoming = {};
-    parsed.staff.forEach(function (s) { incoming[s.name] = 1; });
-    var overlap = state.staff.some(function (s) { return incoming[s.name]; });
-    if (state.staff.length && !overlap &&
-      !confirm('지금 직원 ' + state.staff.length + '명을 이 파일의 ' + parsed.staff.length + '명으로 교체합니다. 계속할까요?')) return;
-
     var week = parsed.weekStart || state.weekStart;
-    var map = {};
-    parsed.staff.forEach(function (s) {
-      var row = (parsed.shifts[s.name] || []).map(function (id) { return id || 'off'; });
-      while (row.length < 7) row.push('off');
-      map[s.name] = row.slice(0, 7);
+    var old = state.weeks[week] || {};
+    var hasAssign = Object.keys(old).some(function (k) {
+      return k.charAt(0) !== '_' && (old[k] || []).some(Boolean);
     });
-    map._dirty = true;
+    if (hasAssign && !confirm(S.label(week) + ' 주 배정을 파일 값으로 바꿉니다.\n' +
+      '직원별 수기 설정(가능 시프트·고정휴무·희망휴무·가능 요일·주 최소·주 최대·메모·마감 불가·시작 시각)은 그대로 둡니다.\n계속할까요?')) return;
 
-    state.staff = parsed.staff;
-    state.weekStart = week;
-    state.weeks[week] = map;
-    Object.keys(parsed.targets).forEach(function (d) { state.targets[d] = parsed.targets[d]; });
+    // 명단(이름·사번·직급) · 이번 주 배정 · 매출 목표만 반영하고,
+    // 기존 직원의 수기 설정은 그대로 둔다 (js/schedule-logic.js applyWwsImport)
+    var res = S.applyWwsImport(state, parsed);
     save();
     U.render();
 
-    var nT = Object.keys(parsed.targets).length;
-    MS.toast('「' + cand.name + '」에서 ' + parsed.staff.length + '명 불러옴 · ' +
+    var msg = '「' + cand.name + '」에서 ' + parsed.staff.length + '명 · ' +
       (parsed.weekStart ? S.label(parsed.weekStart) + ' 주' : '주차 미확인') +
-      (nT ? ' · 목표 매출 ' + nT + '일' : ''), 'good');
+      (res && res.targets ? ' · 목표 매출 ' + res.targets + '일' : '');
+    if (res && res.added.length) msg += ' · 신규 ' + res.added.length + '명 추가';
+    if (res && res.kept.length) msg += ' · 기존 ' + res.kept.length + '명 설정 유지';
+    if (res && res.absent.length) msg += ' · 파일에 없는 ' + res.absent.length + '명은 그대로 둠';
+    MS.toast(msg, 'good');
   }
 
   U.importFile = function (file) {

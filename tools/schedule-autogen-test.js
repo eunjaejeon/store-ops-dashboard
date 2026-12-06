@@ -249,6 +249,56 @@ ok('수목금 16시 이후 조건 반영',
   }),
   asg['남기훈'].join(','));
 
+/* ================= 3. 가능 시프트(오픈만) 하드 제약 ================= */
+console.log('— 가능 시프트(오픈만) 하드 제약');
+function withAllowed(roles, allowed) {
+  const list = JSON.parse(JSON.stringify(roster));
+  list.forEach(function (s) { if (roles.indexOf(s.role) >= 0) s.allowed = allowed; });
+  return list;
+}
+function kindViolations(list, asg2, kinds) {
+  const bad = [];
+  list.forEach(function (s) {
+    (asg2[s.name] || []).forEach(function (id, i) {
+      if (kinds.indexOf(S.kindOf(id)) >= 0) bad.push(s.name + '(' + s.role + ') ' + dates[i] + ' ' + S.shortName(id));
+    });
+  });
+  return bad;
+}
+
+const openOnly = withAllowed(['SM', 'VM'], { open: true, middle: false, close: false });
+const oa = S.autoGenerate({ staff: openOnly, assign: {}, needs: NEEDS }, week);
+const oaBad = kindViolations(openOnly.filter(function (s) { return s.role === 'SM' || s.role === 'VM'; }), oa, ['middle', 'close']);
+ok('SM·VM 오픈만 → 미들·마감 0건 (전 요일)', oaBad.length === 0, oaBad.slice(0, 6).join(' / '));
+ok('오픈만 가능 직원에게 오픈은 배정됨',
+  openOnly.filter(function (s) { return s.role === 'SM' || s.role === 'VM'; })
+    .every(function (s) { return oa[s.name].some(function (id) { return S.kindOf(id) === 'open'; }); }),
+  openOnly.filter(function (s) { return s.role === 'SM' || s.role === 'VM'; })
+    .map(function (s) { return s.name + ':' + oa[s.name].map(function (id) { return S.shortName(id); }).join(' '); }).join(' / '));
+ok('불가 시간대는 시프트 id 자체가 만들어지지 않음',
+  S.tplShift(openOnly.filter(function (s) { return s.role === 'SM'; })[0], dates[0], 'middle', 8) === '' &&
+  S.tplShift(openOnly.filter(function (s) { return s.role === 'VM'; })[0], dates[0], 'close', 8) === '');
+const oaView = { staff: openOnly, assign: oa, needs: NEEDS };
+const oaRes = S.validate(oaView, week);
+ok('오픈만 직원 — 불가 시프트 배정 오류 0',
+  oaRes.items.filter(function (it) { return it.type === 'unavailable'; }).length === 0,
+  oaRes.items.filter(function (it) { return it.type === 'unavailable'; }).slice(0, 4).map(function (it) { return it.message; }).join(' / '));
+ok('오픈만 직원 — 일별 필요 인원 충족',
+  S.dayStats(oaView, week).every(function (st) {
+    const n = NEEDS[st.dow] || {};
+    return ['open', 'middle', 'close'].every(function (k) { return st[k] >= (n[k] || 0); });
+  }), S.dayStats(oaView, week).map(function (st) { return st.date + ' ' + st.open + '/' + st.middle + '/' + st.close; }).join(' '));
+
+const closeOnly = withAllowed(['SM', 'VM'], { open: false, middle: false, close: true });
+const ca = S.autoGenerate({ staff: closeOnly, assign: {}, needs: NEEDS }, week);
+const caBad = kindViolations(closeOnly.filter(function (s) { return s.role === 'SM' || s.role === 'VM'; }), ca, ['open', 'middle']);
+ok('SM·VM 마감만 → 오픈·미들 0건', caBad.length === 0, caBad.slice(0, 6).join(' / '));
+
+const midOnly = withAllowed(['SM', 'VM'], { open: false, middle: true, close: false });
+const ma = S.autoGenerate({ staff: midOnly, assign: {}, needs: NEEDS }, week);
+const maBad = kindViolations(midOnly.filter(function (s) { return s.role === 'SM' || s.role === 'VM'; }), ma, ['open', 'close']);
+ok('SM·VM 미들만 → 오픈·마감 0건', maBad.length === 0, maBad.slice(0, 6).join(' / '));
+
 /* 검증 결과 — 하드 제약 위반 0 */
 const res = S.validate(view, week);
 const hard = res.items.filter(function (it) {

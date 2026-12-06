@@ -209,4 +209,85 @@ const band = S.performance({ staff: staff, assign: { '직원1': ['open', 'off', 
   '2026-12-07', { '2026-12-07': 1440000 });
 ok('평일 적정 구간', band.days[0].status === 'ok', Math.round(band.days[0].hourly) + ' / ' + band.days[0].status);
 
+/* ================= 4. WWS 불러오기 — 수기 설정 보존 ================= */
+console.log('— WWS 불러오기: 매출목표·명단만 반영, 수기 설정 유지');
+const manual = [
+  S.makeStaff({
+    name: '김하늘', role: 'SM', empNo: 'DEMO001',
+    allowed: { open: true, middle: false, close: false },
+    fixedOff: [1], reqOff: ['2026-12-14'], targetHours: 32, maxHours: 44,
+    memo: '내가 적은 메모', noCloseByDay: { 0: true }, minStartByDay: { 4: 960 }, maoAllowed: true
+  }),
+  S.makeStaff({ name: '이다윤', role: 'FM', empNo: 'DEMO002', targetHours: 24, maxHours: 36, onlyDays: [1, 2, 3] }),
+  S.makeStaff({ name: '옛직원', role: 'PT20', empNo: 'DEMO999', targetHours: 16, maxHours: 24 })
+];
+const state4 = {
+  weekStart: '2026-11-30',
+  staff: manual,
+  weeks: {
+    '2026-11-30': {
+      '김하늘': ['open', 'open', 'off', 'open', 'open', 'off', 'open'],
+      '이다윤': ['close', 'off', 'off', 'close', 'off', 'off', 'off'],
+      '옛직원': ['close4', 'off', 'off', 'off', 'off', 'off', 'off']
+    }
+  },
+  needs: [],
+  targets: { '2026-11-30': 1000000 },
+  // 사용자가 고친 템플릿(오픈 시작 07:00 · 야간 삭제) — 불러오기가 덮어쓰면 안 된다
+  templates: MS.TEMPLATES.filter((t) => t.id !== 'night')
+    .map((t) => Object.assign({}, t, t.id === 'open' ? { start: '07:00' } : {}))
+};
+const imp = S.applyWwsImport(state4, S.parseWWSTable(ROWS, { year: 2026 }));
+const find4 = (n) => state4.staff.filter((s) => s.name === n)[0];
+const hayul = find4('김하늘');
+ok('기존 직원 유지 + 신규만 추가', imp.added.length === 6 && imp.kept.length === 2 && state4.staff.length === 9,
+  'added ' + imp.added.length + ' / kept ' + imp.kept.length + ' / 전체 ' + state4.staff.length);
+ok('가능 시프트(오픈만) 유지', hayul.allowed.open === true && hayul.allowed.middle === false && hayul.allowed.close === false,
+  JSON.stringify(hayul.allowed));
+ok('고정휴무 유지 (파일의 수·토로 덮지 않음)', eqList(hayul.fixedOff, [1]), JSON.stringify(hayul.fixedOff));
+ok('희망휴무 유지', hayul.reqOff.indexOf('2026-12-14') >= 0, JSON.stringify(hayul.reqOff));
+ok('주 최소 근무시간 유지 (파일 38h로 덮지 않음)', hayul.targetHours === 32, hayul.targetHours);
+ok('주 최대 근무시간 유지', hayul.maxHours === 44, hayul.maxHours);
+ok('메모 · 마감 불가 · 시작 시각 조건 유지',
+  hayul.memo === '내가 적은 메모' && hayul.noCloseByDay[0] === true && hayul.minStartByDay[4] === 960 && hayul.maoAllowed === true,
+  hayul.memo + ' / ' + JSON.stringify(hayul.noCloseByDay) + ' / ' + JSON.stringify(hayul.minStartByDay));
+ok('명단 정보(사번·입사일)는 파일 값 반영', hayul.empNo === 'DEMO001' && hayul.hired === '2025-03-02',
+  hayul.empNo + ' / ' + hayul.hired);
+const doyun = find4('이도윤');
+ok('사번으로 짝지어 이름 갱신', doyun && !find4('이다윤') && imp.renamed.length === 1,
+  imp.renamed.map((r) => r.from + '→' + r.to).join(','));
+ok('이름이 바뀌어도 조건·시간 유지', doyun.targetHours === 24 && doyun.maxHours === 36 && eqList(doyun.onlyDays, [1, 2, 3]),
+  doyun.targetHours + 'h / max ' + doyun.maxHours + ' / ' + JSON.stringify(doyun.onlyDays));
+ok('이름이 바뀌면 지난 주 배정도 따라감',
+  !!state4.weeks['2026-11-30']['이도윤'] && !state4.weeks['2026-11-30']['이다윤'],
+  JSON.stringify(Object.keys(state4.weeks['2026-11-30'])));
+const absent = find4('옛직원');
+ok('파일에 없는 직원은 지우지 않음', !!absent && absent.targetHours === 16 && absent.maxHours === 24, imp.absent.join(','));
+ok('파일에 없는 직원의 배정도 유지', eqList(state4.weeks['2026-11-30']['옛직원'], ['close4', 'off', 'off', 'off', 'off', 'off', 'off']),
+  JSON.stringify(state4.weeks['2026-11-30']['옛직원']));
+ok('매출 목표 반영', state4.targets['2026-12-07'] === 28000000 && state4.targets['2026-12-12'] === 45000000 &&
+  state4.targets['2026-11-30'] === 1000000, JSON.stringify(state4.targets));
+ok('불러온 주로 이동', state4.weekStart === '2026-12-07' && imp.week === '2026-12-07', state4.weekStart);
+ok('이번 주 배정은 파일 값', eqList(state4.weeks['2026-12-07']['김하늘'], ['open', 'open6', 'off', 'open', 'open', 'off', 'open']),
+  (state4.weeks['2026-12-07']['김하늘'] || []).join(','));
+ok('신규 직원은 파일 기본값', eqList((find4('윤서영') || {}).fixedOff, [1, 3, 6]) && find4('윤서영').targetHours > 0,
+  JSON.stringify((find4('윤서영') || {}).fixedOff) + ' / ' + (find4('윤서영') || {}).targetHours + 'h');
+const tplOpen = state4.templates.filter((t) => t.id === 'open')[0];
+ok('수기로 고친 템플릿은 유지', tplOpen && tplOpen.start === '07:00', tplOpen && tplOpen.start);
+ok('빠진 기본 템플릿만 보충', imp.templatesAdded === 1 && !!state4.templates.filter((t) => t.id === 'night')[0],
+  '추가 ' + imp.templatesAdded);
+
+/* 같은 이름을 다시 불러와도 수기 설정은 그대로 */
+const again = S.applyWwsImport(state4, S.parseWWSTable(ROWS, { year: 2026 }));
+ok('두 번 불러와도 주 최소 시간 32h 그대로', find4('김하늘').targetHours === 32 && again.added.length === 0,
+  find4('김하늘').targetHours + 'h / 신규 ' + again.added.length);
+
+/* 붙여넣기(여러 명 추가)에서도 이름·직급만 적힌 줄은 조건을 지우지 않는다 */
+const bare = S.mergeStaffList(
+  [S.makeStaff({ name: '김하늘', role: 'SM', allowed: { open: true, middle: false, close: false }, fixedOff: [1], targetHours: 32 })],
+  [S.makeStaff({ name: '김하늘', role: 'SM' })], 'merge');
+ok('이름·직급만 붙여넣으면 조건 유지',
+  bare.staff[0].allowed.middle === false && eqList(bare.staff[0].fixedOff, [1]) && bare.staff[0].targetHours === 32,
+  JSON.stringify(bare.staff[0].allowed) + ' / ' + JSON.stringify(bare.staff[0].fixedOff));
+
 console.log('\n' + (process.exitCode ? '일부 실패' : '전체 통과'));
