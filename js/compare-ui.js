@@ -220,7 +220,7 @@
         ' · 상품 성별이 섞여 있어 맨즈·우먼즈 보기에서는 뺐습니다.';
     }
     return (view === 'men' ? '맨즈' : '우먼즈') + ' 조닝 ' + counts[view] + '개 · 합계 ' + sum +
-      '(미매칭 ' + won(un.a != null ? un.a : 0) + ' 포함)' +
+      ((un.a || 0) > 0 ? '(미매칭 ' + won(un.a) + ' 포함)' : '') +
       (counts.shared ? ' · 공용 조닝 ' + sharedZoneText(meta) + ' ' + won((meta.totals.shared || {}).a || 0) + '은 어느 쪽에도 넣지 않았습니다.' : '.');
   }
   function zoneViewBody(cmp, view) {
