@@ -229,8 +229,11 @@
       list.push(metric('실결제 매출', 'won', A.rev, bv(function (x) { return x.rev; })));
       list.push(metric('판매수량', 'qty', A.qty, bv(function (x) { return x.qty; })));
       list.push(metric('영수증(객수)', 'rc', A.receipts, bv(function (x) { return x.receipts; })));
-      list.push(metric('객단가', 'won', A.atv, bv(function (x) { return x.atv; })));
-      list.push(metric('일평균 매출', 'won', A.dailyAvg, bv(function (x) { return x.dailyAvg; })));
+      list.push(metric('객단가', 'atv', A.atv, bv(function (x) { return x.atv; })));
+      /* 하루 비교에서는 일평균 = 그날 매출이라 중복되므로 뺀다 */
+      if (A.days !== 1 || (B && B.days !== 1)) {
+        list.push(metric('일평균 매출', 'won', A.dailyAvg, bv(function (x) { return x.dailyAvg; })));
+      }
 
       list.push(metric('맨즈 매출', 'won', A.men, bv(function (x) { return x.men; }), '성별 — 비중은 기간 전체 매출 대비'));
       list.push(metric('맨즈 비중', 'share', A.rev ? A.men / A.rev : 0, bv(function (x) { return x.rev ? x.men / x.rev : 0; })));

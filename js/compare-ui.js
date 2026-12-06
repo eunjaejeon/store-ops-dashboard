@@ -43,6 +43,7 @@
   function fmtUnit(unit, v) {
     if (v == null) return '—';
     if (unit === 'won') return won(v);
+    if (unit === 'atv') return MS.num(Math.round(v)) + '원';
     if (unit === 'qty') return MS.num(v) + '개';
     if (unit === 'rc') return MS.num(v) + '건';
     if (unit === 'share') return MS.pct(v, 1);
@@ -53,6 +54,7 @@
     if (unit === 'share') return (v >= 0 ? '+' : '−') + Math.abs(v * 100).toFixed(1) + '%p';
     var sign = v > 0 ? '+' : v < 0 ? '−' : '';
     if (unit === 'won') return sign + MS.wonShort(Math.abs(v)) + '원';
+    if (unit === 'atv') return sign + MS.num(Math.round(Math.abs(v))) + '원';
     if (unit === 'qty') return sign + MS.num(Math.abs(v)) + '개';
     if (unit === 'rc') return sign + MS.num(Math.abs(v)) + '건';
     return sign + MS.num(Math.abs(v));
@@ -110,7 +112,7 @@
         '</tr>';
     });
     body += '</tbody>';
-    return '<div class="tbl-wrap cmp-table"><table class="data">' + head + body + '</table></div>';
+    return '<div class="tbl-wrap cmp-table' + (single ? ' single' : '') + '"><table class="data">' + head + body + '</table></div>';
   }
 
   function breakdownTable(cmp, rows, labelHead) {

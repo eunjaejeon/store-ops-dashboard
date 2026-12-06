@@ -1119,3 +1119,4 @@ body.locked { overflow: hidden; }
 .cmp-table th .sub, .cmp-break th .sub {
   display: block; font-size: 10px; font-weight: 400; color: var(--muted); margin-top: 1px;
 }
+.cmp-table.single { max-width: 620px; }
