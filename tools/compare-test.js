@@ -177,6 +177,32 @@ if (fs.existsSync(seedPath)) {
   console.log('SKIP 실데이터 시드 없음 (공개 상태)');
 }
 
+/* ---------------- 10월 RAW 업로드 시나리오 — 병합 후 10 vs 11 기본 선택 ---------------- */
+(function () {
+  const nov = {
+    meta: { source: '11월 기준' },
+    days: ['2026-11-14', '2026-11-15'],
+    styles: ds.styles,
+    rows: ds.rows.filter(r => r[0] >= 2).map(r => [r[0] - 2, r[1], r[2], r[3], r[4], r[5], r[6], r[7], r[8], r[9]])
+  };
+  const oct = {
+    meta: { source: '10월 업로드' },
+    days: ['2026-10-14', '2026-10-15'],
+    styles: ds.styles,
+    rows: ds.rows.filter(r => r[0] < 2).map(r => [r[0], r[1], r[2], r[3], r[4], r[5], r[6], r[7], r[8], r[9]])
+  };
+  const merged = MS.mergeDatasets(nov, oct, { at: '2026-12-07 03:00', file: '10월 판매 RAW.xlsx' }).ds;
+  const MM = MS.Compare.build(merged, { zoning });
+  const d = MM.defaults();
+  check('병합 후 월 2개 (10·11)', MM.months.length === 2 && MM.months[0].key === '2026-10', MM.months.map(m => m.key).join(','));
+  check('병합 후 기본 비교 = 10월 → 11월', d.month.a === '2026-10' && d.month.b === '2026-11',
+    d.month.a + ' → ' + d.month.b);
+  const mc2 = MM.month(d.month.a, d.month.b);
+  check('병합 후 월간 비교 매출', near(mc2.a.agg.rev, 130000) && near(mc2.b.agg.rev, 150000),
+    mc2.a.agg.rev + ' → ' + mc2.b.agg.rev);
+  check('병합 후 일별 겹쳐보기 두 달', MM.overlay('2026-10', '2026-11').series.length === 2);
+})();
+
 console.log('');
 console.log(failed ? 'FAILED ' + failed + ' / ' + (passed + failed) : 'ALL PASS ' + passed);
 process.exitCode = failed ? 1 : 0;
