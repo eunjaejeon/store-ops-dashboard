@@ -216,7 +216,8 @@ const manual = [
     name: '김하늘', role: 'SM', empNo: 'DEMO001',
     allowed: { open: true, middle: false, close: false },
     fixedOff: [1], reqOff: ['2026-12-14'], targetHours: 32, maxHours: 44,
-    memo: '내가 적은 메모', noCloseByDay: { 0: true }, minStartByDay: { 4: 960 }, maoAllowed: true
+    memo: '내가 적은 메모', noCloseByDay: { 0: true }, minStartByDay: { 4: 960 }, maoAllowed: true,
+    dayKinds: { 1: { kinds: ['open'], len: 6 } }
   }),
   S.makeStaff({ name: '이다윤', role: 'FM', empNo: 'DEMO002', targetHours: 24, maxHours: 36, onlyDays: [1, 2, 3] }),
   S.makeStaff({ name: '옛직원', role: 'PT20', empNo: 'DEMO999', targetHours: 16, maxHours: 24 })
@@ -251,6 +252,9 @@ ok('주 최대 근무시간 유지', hayul.maxHours === 44, hayul.maxHours);
 ok('메모 · 마감 불가 · 시작 시각 조건 유지',
   hayul.memo === '내가 적은 메모' && hayul.noCloseByDay[0] === true && hayul.minStartByDay[4] === 960 && hayul.maoAllowed === true,
   hayul.memo + ' / ' + JSON.stringify(hayul.noCloseByDay) + ' / ' + JSON.stringify(hayul.minStartByDay));
+ok('요일별 시프트 조건(월 오픈 6시간) 유지',
+  hayul.dayKinds[1] && hayul.dayKinds[1].len === 6 && hayul.dayKinds[1].kinds.join(',') === 'open',
+  JSON.stringify(hayul.dayKinds));
 ok('명단 정보(사번·입사일)는 파일 값 반영', hayul.empNo === 'DEMO001' && hayul.hired === '2025-03-02',
   hayul.empNo + ' / ' + hayul.hired);
 const doyun = find4('이도윤');
@@ -272,6 +276,13 @@ ok('이번 주 배정은 파일 값', eqList(state4.weeks['2026-12-07']['김하�
   (state4.weeks['2026-12-07']['김하늘'] || []).join(','));
 ok('신규 직원은 파일 기본값', eqList((find4('윤서영') || {}).fixedOff, [1, 3, 6]) && find4('윤서영').targetHours > 0,
   JSON.stringify((find4('윤서영') || {}).fixedOff) + ' / ' + (find4('윤서영') || {}).targetHours + 'h');
+const shapes = S.parseWWSTable([['이름', '직급', '고정휴무'], ['김하늘', 'PT30', '주말 불가 / 월화 오픈 6시간만 / 수목금 8시간']], { year: 2026 });
+ok('불러오기 — 메모의 요일별 시프트 조건도 읽음',
+  shapes.staff[0].dayKinds[1].len === 6 && shapes.staff[0].dayKinds[2].len === 6 &&
+  (shapes.staff[0].dayKinds[3].kinds.length === 0 || shapes.staff[0].dayKinds[3].kinds.length === 3) &&
+  shapes.staff[0].dayKinds[3].len === 8 && shapes.staff[0].dayKinds[5].len === 8 &&
+  eqList(shapes.staff[0].fixedOff.slice().sort(), [0, 6]),
+  JSON.stringify(shapes.staff[0].dayKinds) + ' / ' + JSON.stringify(shapes.staff[0].fixedOff));
 const tplOpen = state4.templates.filter((t) => t.id === 'open')[0];
 ok('수기로 고친 템플릿은 유지', tplOpen && tplOpen.start === '07:00', tplOpen && tplOpen.start);
 ok('빠진 기본 템플릿만 보충', imp.templatesAdded === 1 && !!state4.templates.filter((t) => t.id === 'night')[0],

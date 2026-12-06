@@ -95,6 +95,7 @@
       var memoCond = S.parseConditionText(c.memo || '');
       if (!c.minStartByDay || !Object.keys(c.minStartByDay).length) c.minStartByDay = memoCond.minStartByDay || {};
       if (!c.noCloseByDay || !Object.keys(c.noCloseByDay).length) c.noCloseByDay = memoCond.noCloseByDay || {};
+      if (!c.dayKinds || !Object.keys(c.dayKinds).length) c.dayKinds = memoCond.dayKinds || {};
       return c;
     });
     var assign = {};
@@ -218,6 +219,26 @@
             type: 'unavailable', severity: 'error', date: date, dayIdx: i, staff: s.name, shift: id,
             message: s.name + ' · ' + WD[dow] + '요일은 마감 불가인데 ' + S.shortName(id) + ' 배정됨'
           });
+        }
+        // 메모 조건 — 그 요일만의 시프트 종류·길이 ('월화 오픈 6시간만', '수목금 8시간')
+        if (!off && s.dayKinds && s.dayKinds[dow]) {
+          var dr = s.dayKinds[dow];
+          var rk = S.kindOf(id);
+          var rLen = Math.round(S.hours(id));
+          var noKind = dr.kinds && dr.kinds.length && dr.kinds.indexOf(rk) < 0;
+          var noLen = dr.len && +dr.len !== rLen;
+          if (noKind || noLen) {
+            var want = [];
+            if (dr.kinds && dr.kinds.length && dr.kinds.length < 3) {
+              want.push(dr.kinds.map(function (k) { return ({ open: '오픈', middle: '미들', close: '마감' })[k]; }).join('/'));
+            }
+            if (dr.len) want.push(dr.len + '시간');
+            items.push({
+              type: 'unavailable', severity: 'error', date: date, dayIdx: i, staff: s.name, shift: id,
+              message: s.name + ' · ' + WD[dow] + '요일은 ' + (want.join(' ') || '정해진 조건') +
+                '만 가능한데 ' + S.shortName(id) + ' 배정됨'
+            });
+          }
         }
         // 메모 조건 — 그 요일은 정해진 시각 이후만 가능
         if (!off && s.minStartByDay && s.minStartByDay[dow] != null) {
@@ -374,6 +395,12 @@
     // 여기 한 곳에서 막아 두면 fillSlot·topUp·fixSameDay·fixOtherDay·마오·다양성 스왑·weekendFix
     // 어디서 시프트 id를 만들든 불가 시간대는 나오지 않는다.
     if (!S.canKind(s, kind)) return '';
+    // 그 요일만의 시프트 종류·길이 조건 ('월화 오픈 6시간만', '수목금 8시간')
+    var dk = s.dayKinds && s.dayKinds[dow];
+    if (dk) {
+      if (dk.kinds && dk.kinds.length && dk.kinds.indexOf(kind) < 0) return '';
+      if (dk.len && +dk.len !== +len) return '';
+    }
     if (kind === 'close' && s.noCloseByDay && s.noCloseByDay[dow]) return '';
     if (S.isFixed4(s) && kind !== 'open') return '';
     // 오전 4시간(spt4)은 SPT·4시간 고정 직원만 — 그 외는 마감 4시간만 쓴다
@@ -1378,6 +1405,57 @@
      · '주말 마감 불가' / '주말 막차로 마감 X' → 토·일 마감 불가
      · '목 16시 이후' / '수목금 4시 이후' / '월요일 1시 이후로 가능' / '수 17~ 가능' → 그 요일은 그 시각 이후 시프트만
      · 요일 없이 '6시 이후' → 모든 요일 */
+  /* '월~금' 같은 요일 범위를 '월화수목금'으로 편다 */
+  function expandDayRanges(text) {
+    var order = ['월', '화', '수', '목', '금', '토', '일'];
+    return String(text || '').replace(/([월화수목금토일])\s*[~\-–]\s*([월화수목금토일])/g, function (m, a, b) {
+      var i = order.indexOf(a), j = order.indexOf(b);
+      if (i < 0 || j < 0 || j < i) return m;
+      return order.slice(i, j + 1).join('');
+    });
+  }
+  S.expandDayRanges = expandDayRanges;
+
+  /* 요일별 시프트 종류·길이 조건
+     '월화 오픈 6시간만' → 월·화는 오픈 6시간
+     '수목금 8시간' → 수·목·금은 8시간(종류 무관)
+     '수목금 오미마 상관없이 8시간' → 종류 제한 없이 8시간
+     '토일 오픈만' → 토·일은 오픈(길이 무관) */
+  function parseDayShiftRules(text, out) {
+    String(text || '').split(/[\/;,·\n]+/).forEach(function (cl) {
+      var c = String(cl || '').trim();
+      if (!c) return;
+      if (/이후|히후|부터|이전|까지|\d{1,2}:\d{2}|\d{1,2}\s*시(?!간)/.test(c)) return;   // 시작 시각 조건은 parseDayRules 몫
+      if (/불가|안\s*됨|안됨|[Xx](?![A-Za-z])|제외/.test(c)) return;  // 불가 문구는 고정휴무·마감 불가 몫
+      c = expandDayRanges(c);
+      var days = dayCharsOf(c);
+      if (!days.length) return;
+      var kinds = [];
+      if (/오미마|오\s*\/\s*미\s*\/\s*마/.test(c)) kinds = ['open', 'middle', 'close'];
+      else {
+        if (/오픈/.test(c)) kinds.push('open');
+        if (/미들/.test(c)) kinds.push('middle');
+        if (/마감|클로징/.test(c)) kinds.push('close');
+      }
+      if (/상관\s*없|무관|아무/.test(c)) kinds = ['open', 'middle', 'close'];
+      var lm = c.match(/(\d{1,2})\s*시간/);
+      var len = lm ? +lm[1] : 0;
+      if (len && [4, 6, 8].indexOf(len) < 0) len = 0;
+      if (!kinds.length && !len) return;
+      days.forEach(function (d) {
+        var cur = out.dayKinds[d];
+        if (!cur) { out.dayKinds[d] = { kinds: kinds.slice(), len: len }; return; }
+        // 문구가 겹치면 더 촘촘한 쪽을 남긴다
+        if (kinds.length) {
+          cur.kinds = cur.kinds.length
+            ? cur.kinds.filter(function (k) { return kinds.indexOf(k) >= 0; })
+            : kinds.slice();
+        }
+        if (len) cur.len = len;
+      });
+    });
+  }
+
   function parseDayRules(text, out) {
     var t = String(text || '');
 
@@ -1454,7 +1532,7 @@
       fixedOff: [], onlyDays: null,
       allowed: { open: true, middle: true, close: true },
       memo: memo, maoAllowed: /마오\s*가?능/.test(memo), lateStart: false,
-      minStartByDay: {}, noCloseByDay: {}
+      minStartByDay: {}, noCloseByDay: {}, dayKinds: {}
     };
     if (!memo) return out;
 
@@ -1465,15 +1543,22 @@
 
     // 요일별 마감 불가 · 시작 시각 조건 (메모 어디에 적어도 읽는다)
     parseDayRules(text, out);
+    // 요일별 시프트 종류·길이 조건 ('월화 오픈 6시간만', '수목금 8시간')
+    parseDayShiftRules(text, out);
 
     var fixed = [], avail = [], only = false;
     var clauses = text.split(/[\/;·、\n]+/).map(function (t) { return t.trim(); }).filter(Boolean);
 
     clauses.forEach(function (clause) {
-      if (/무관|상관\s*없|제한\s*없/.test(clause)) return;
       var clauseKind = condKind(clause);
       clause.split(',').map(function (t) { return t.trim(); }).filter(Boolean).forEach(function (part) {
         if (!part || /무관|상관\s*없|제한\s*없/.test(part)) return;
+        // '주말 불가' → 토·일 고정휴무 (단, '주말 마감 불가'처럼 시간대를 집은 문구는 제외)
+        if (/주말/.test(part) && !/마감|막차|오픈|미들|클로징/.test(part) &&
+          /불가|안\s*됨|안됨|[Xx](?![A-Za-z])|제외|휴무|쉴/.test(part)) {
+          fixed = fixed.concat([0, 6]);
+          return;
+        }
         if (DUTY_RE.test(part)) return;
         // '평일만', '주중', '월-금' → 월~금 근무 · 토일 고정휴무
         if (isWeekdayScope(part)) {
@@ -1485,6 +1570,10 @@
         }
         // '4시 이후', '1:30-마감' 같은 시간대 조건은 요일 제약으로 읽지 않는다
         if (/이후|부터|이전|까지|시\s*[~\-]|\d{1,2}:\d{2}/.test(part)) { out.lateStart = true; return; }
+        // 요일 + 시프트 종류·길이('월화 오픈 6시간만', '수목금 8시간')는 dayKinds 몫이다
+        var partDays = dayCharsOf(part).length > 0;
+        var partShiftWord = /오픈|미들|마감|클로징/.test(part);
+        if (partDays && (partShiftWord || /\d{1,2}\s*시간/.test(part))) return;   // 불가 문구도 parseDayRules 몫
         var days = dayCharsOf(part);
         var kind = condKind(part) || clauseKind;
         if (!days.length) {
@@ -1715,6 +1804,19 @@
   }
   S.cloneDayMap = cloneDayMap;
 
+  /* 요일별 시프트 종류·길이 조건 복사 */
+  function cloneDayKinds(m) {
+    var out = {};
+    if (!m) return out;
+    Object.keys(m).forEach(function (k) {
+      var r = m[k];
+      if (!r) return;
+      out[k] = { kinds: (r.kinds || []).slice(), len: +r.len || 0 };
+    });
+    return out;
+  }
+  S.cloneDayKinds = cloneDayKinds;
+
   S.makeStaff = function (o) {
     o = o || {};
     var role = S.normRole(o.role) || 'FT';
@@ -1736,6 +1838,7 @@
       allowed: { open: allowed.open !== false, middle: allowed.middle !== false, close: allowed.close !== false },
       minStartByDay: cloneDayMap(o.minStartByDay),
       noCloseByDay: cloneDayMap(o.noCloseByDay),
+      dayKinds: cloneDayKinds(o.dayKinds),
       reqOff: (o.reqOff || []).slice(),
       pref: o.pref || { open: 0, middle: 0, close: 0 },
       history: o.history || { open: 0, middle: 0, close: 0 }
@@ -1892,6 +1995,7 @@
         allowed: cond.allowed,
         minStartByDay: cond.minStartByDay,
         noCloseByDay: cond.noCloseByDay,
+        dayKinds: cond.dayKinds,
         memo: fixedText,
         maoAllowed: cond.maoAllowed,
         reqOff: S.parseReqOff(cols.req >= 0 ? row2[cols.req] : '', year)
@@ -1980,6 +2084,7 @@
         allowed: cond.allowed,
         minStartByDay: cond.minStartByDay,
         noCloseByDay: cond.noCloseByDay,
+        dayKinds: cond.dayKinds,
         memo: memoText,
         maoAllowed: cond.maoAllowed,
         reqOff: S.parseReqOff(reqs.join(' '), year)

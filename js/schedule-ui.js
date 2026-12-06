@@ -69,10 +69,11 @@
             if (st.targetHours == null) st.targetHours = 40;
             if (st.maxHours == null) st.maxHours = 48;
             // 메모에 적어 둔 시간대·마감 조건을 저장분에도 반영
-            if (!st.minStartByDay || !st.noCloseByDay) {
+            if (!st.minStartByDay || !st.noCloseByDay || !st.dayKinds) {
               var mc = S.parseConditionText(st.memo || '');
               if (!st.minStartByDay) st.minStartByDay = mc.minStartByDay || {};
               if (!st.noCloseByDay) st.noCloseByDay = mc.noCloseByDay || {};
+              if (!st.dayKinds) st.dayKinds = mc.dayKinds || {};
             }
           });
           if (!s.targets) s.targets = Object.assign({}, MS.DEC_TARGETS || {});
@@ -429,6 +430,16 @@
     else {
       Object.keys(nc).forEach(function (k) { out.push(dayHead[k] + ' 마감 불가'); });
     }
+    var dk = s.dayKinds || {};
+    Object.keys(dk).forEach(function (k) {
+      var r = dk[k] || {};
+      var parts = [];
+      if (r.kinds && r.kinds.length && r.kinds.length < 3) {
+        parts.push(r.kinds.map(function (x) { return ({ open: '오픈', middle: '미들', close: '마감' })[x]; }).join('/'));
+      }
+      if (r.len) parts.push(r.len + '시간');
+      if (parts.length) out.push(dayHead[k] + ' ' + parts.join(' '));
+    });
     if (!out.length) return '';
     return '<div class="cap" style="margin-top:2px;color:var(--muted)">메모 조건: ' + esc(out.join(' · ')) + '</div>';
   }
@@ -530,6 +541,7 @@
             var mc2 = S.parseConditionText(s.memo || '');
             s.minStartByDay = mc2.minStartByDay || {};
             s.noCloseByDay = mc2.noCloseByDay || {};
+            s.dayKinds = mc2.dayKinds || {};
           } else if (f === 'reqOff') {
             s.reqOff = S.parseReqOffText(inp.value, state.weekStart);
             inp.value = reqOffText(s);
@@ -899,6 +911,41 @@
       (merged.updated.length ? ' · ' + merged.updated.length + '명 갱신' : ''), 'good');
   }
 
+  /* 명단(실데이터)의 근무 조건을 다시 읽어 온다 — 메모·고정휴무 등 '명단에 적힌 조건'만 반영하고
+     가능 시프트 체크·주 최소/주 최대 시간·희망휴무는 그대로 둔다. */
+  U.syncRosterConditions = function () {
+    var roster = MS.STAFF || [];
+    if (!roster.length) { MS.toast('명단 정보를 찾지 못했습니다.'); return; }
+    var byEmp = {}, byName = {};
+    roster.forEach(function (s) { if (s.empNo) byEmp[s.empNo] = s; byName[s.name] = s; });
+    var changed = [];
+    (state.staff || []).forEach(function (s) {
+      var src = (s.empNo && byEmp[s.empNo]) || byName[s.name];
+      if (!src) return;
+      var srcMemo = String(src.memo || '').trim();
+      if (!srcMemo || srcMemo === String(s.memo || '').trim()) return;
+      changed.push({ s: s, src: src, srcMemo: srcMemo });
+    });
+    if (!changed.length) { MS.toast('명단과 다른 근무 조건이 없습니다.'); return; }
+    var lines = changed.slice(0, 8).map(function (x) { return '· ' + x.s.name + ': ' + x.srcMemo; });
+    if (changed.length > 8) lines.push('· 외 ' + (changed.length - 8) + '명');
+    if (!confirm('명단의 근무 조건을 다시 읽어 ' + changed.length + '명에게 반영합니다.\n' +
+      lines.join('\n') +
+      '\n\n가능 시프트 체크·주 최소/주 최대 시간·희망휴무는 그대로 둡니다. 계속할까요?')) return;
+    changed.forEach(function (x) {
+      var c = S.parseConditionText(x.srcMemo);
+      x.s.memo = x.srcMemo;
+      x.s.fixedOff = (x.src.fixedOff || c.fixedOff || []).slice();
+      if (x.src.onlyDays && x.src.onlyDays.length) x.s.onlyDays = x.src.onlyDays.slice();
+      x.s.dayKinds = c.dayKinds || {};
+      x.s.noCloseByDay = c.noCloseByDay || {};
+      x.s.minStartByDay = c.minStartByDay || {};
+    });
+    save();
+    U.render();
+    MS.toast('명단 조건 반영 — ' + changed.map(function (x) { return x.s.name; }).join(', '), 'good');
+  };
+
   /* ---------------- 희망휴무 일괄 관리 ---------------- */
   function openReqModal() {
     var m = $('reqModal');
@@ -993,6 +1040,7 @@
       });
     }
     if ($('btnAddMany')) $('btnAddMany').addEventListener('click', openPaste);
+    if ($('btnSyncCond')) $('btnSyncCond').addEventListener('click', U.syncRosterConditions);
     if ($('pasteApply')) $('pasteApply').addEventListener('click', applyPaste);
     if ($('pasteCancel')) $('pasteCancel').addEventListener('click', closePaste);
     if ($('pasteClose')) $('pasteClose').addEventListener('click', closePaste);

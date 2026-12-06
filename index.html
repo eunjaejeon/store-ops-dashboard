@@ -8,7 +8,7 @@
 <meta name="description" content="무신사스탠다드 성수이로점 주간 조닝 추이·매출 분석 대시보드와 WWS/DWS 스케줄 자동화, 차주 레이아웃 도구" />
 <link rel="preconnect" href="https://cdn.jsdelivr.net" />
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" />
-<link rel="stylesheet" href="css/styles.css?v=20261207j" />
+<link rel="stylesheet" href="css/styles.css?v=20261207k" />
 </head>
 <body>
 
@@ -542,6 +542,7 @@
               <button class="btn ghost small" id="btnReqClearAll" title="모든 직원의 희망휴무를 한 번에 비우기">희망휴무 일괄 삭제</button>
               <button class="btn ghost small" id="btnAddStaff">+ 직원</button>
               <button class="btn ghost small" id="btnAddMany" title="엑셀·시트에서 복사한 여러 줄을 한꺼번에 추가">+ 여러 명 추가</button>
+              <button class="btn ghost small" id="btnSyncCond" title="WWS 명단에 적힌 메모·고정휴무 조건을 다시 읽어 반영 (가능 시프트·주 최소/최대 시간·희망휴무는 유지)">명단 조건 다시 읽기</button>
             </div>
           </header>
           <div class="tbl-wrap"><table class="staff" id="staffTable"></table></div>
@@ -591,6 +592,8 @@
             <b style="color:var(--ink)">DWS 서식</b>은 선택한 날짜의 출근·퇴근·휴게·실근무 표를 그대로 뽑아 DWS에 붙여넣을 수 있습니다.
             <b style="color:var(--ink)">WWS 불러오기</b>는 시트의 <b style="color:var(--ink)">매출목표·직원 이름·사번 명단·시프트 템플릿</b>만 반영하고,
             표에서 수기로 맞춘 <b style="color:var(--ink)">가능 시프트·고정휴무·희망휴무·가능 요일·주 최소/주 최대 시간·메모</b>는 그대로 둡니다(새 직원만 파일 기본값으로 추가).
+            메모의 <b style="color:var(--ink)">'주말 불가 / 월화 오픈 6시간만 / 수목금 8시간'</b>처럼 요일별 시프트 종류·길이도 읽어 자동 생성과 검증에 적용하고,
+            <b style="color:var(--ink)">명단 조건 다시 읽기</b>는 명단에 바뀐 메모·고정휴무만 다시 반영합니다(주 최소/최대 시간·가능 시프트 체크는 유지).
             <b style="color:var(--ink)">인시매상고</b>는 일 목표 매출 ÷ VM·FV·SPT 제외 실근무 인시로 계산합니다(평일 17~19만·주말 25~28만 기준).
             <b style="color:var(--ink)">자동 생성</b>은 <b style="color:var(--ink)">직원별 주 최소 시간을 가장 먼저</b> 채웁니다 —
             풀타이머는 8시간 × 5일(40h), PT30은 8·8·8·6(30h), PT20은 8·8·4 또는 8·6·6(20h),
@@ -701,30 +704,30 @@
 <script src="vendor/chart.umd.min.js"></script>
 <script src="vendor/xlsx.full.min.js"></script>
 <!-- 공개 데이터 (조닝맵·도면) -->
-<script src="data/zoning-seed.js?v=20261207j"></script>
-<script src="data/floorplan-data.js?v=20261207j"></script>
+<script src="data/zoning-seed.js?v=20261207k"></script>
+<script src="data/floorplan-data.js?v=20261207k"></script>
 <!-- 잠금 해제 전에는 데모가 기본값입니다. 실데이터는 data/encrypted-bundle.json 을
      비밀번호로 풀어 js/auth-lock.js 가 넣습니다. -->
-<script src="data/demo/store-demo.js?v=20261207j"></script>
-<script src="data/demo/sales-demo.js?v=20261207j"></script>
-<script src="data/demo/vm-demo.js?v=20261207j"></script>
-<script src="data/demo/zoning-demo.js?v=20261207j"></script>
-<script src="data/demo/floorplan-demo.js?v=20261207j"></script>
-<script src="js/store-config.js?v=20261207j"></script>
-<script src="js/engine.js?v=20261207j"></script>
-<script src="js/recommend.js?v=20261207j"></script>
-<script src="js/schedule-logic.js?v=20261207j"></script>
-<script src="js/zoning.js?v=20261207j"></script>
-<script src="js/floorplan.js?v=20261207j"></script>
-<script src="js/vm.js?v=20261207j"></script>
-<script src="js/weekly.js?v=20261207j"></script>
-<script src="js/compare.js?v=20261207j"></script>
-<script src="js/dashboard.js?v=20261207j"></script>
-<script src="js/schedule-ui.js?v=20261207j"></script>
-<script src="js/vm-ui.js?v=20261207j"></script>
-<script src="js/weekly-ui.js?v=20261207j"></script>
-<script src="js/compare-ui.js?v=20261207j"></script>
-<script src="js/auth-lock.js?v=20261207j"></script>
-<script src="js/app.js?v=20261207j"></script>
+<script src="data/demo/store-demo.js?v=20261207k"></script>
+<script src="data/demo/sales-demo.js?v=20261207k"></script>
+<script src="data/demo/vm-demo.js?v=20261207k"></script>
+<script src="data/demo/zoning-demo.js?v=20261207k"></script>
+<script src="data/demo/floorplan-demo.js?v=20261207k"></script>
+<script src="js/store-config.js?v=20261207k"></script>
+<script src="js/engine.js?v=20261207k"></script>
+<script src="js/recommend.js?v=20261207k"></script>
+<script src="js/schedule-logic.js?v=20261207k"></script>
+<script src="js/zoning.js?v=20261207k"></script>
+<script src="js/floorplan.js?v=20261207k"></script>
+<script src="js/vm.js?v=20261207k"></script>
+<script src="js/weekly.js?v=20261207k"></script>
+<script src="js/compare.js?v=20261207k"></script>
+<script src="js/dashboard.js?v=20261207k"></script>
+<script src="js/schedule-ui.js?v=20261207k"></script>
+<script src="js/vm-ui.js?v=20261207k"></script>
+<script src="js/weekly-ui.js?v=20261207k"></script>
+<script src="js/compare-ui.js?v=20261207k"></script>
+<script src="js/auth-lock.js?v=20261207k"></script>
+<script src="js/app.js?v=20261207k"></script>
 </body>
 </html>

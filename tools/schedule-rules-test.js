@@ -233,4 +233,84 @@ ok('관리자 미배치 경고', warns.length === 7 && /관리자\(SM·MMC·FM\)
 ok('관리자 경고는 warn 등급', warns.every((w) => w.severity === 'warn'));
 ok('마감 필요 없는 날은 마감 경고 없음', !warns.some((w) => w.shift === 'close'));
 
+/* ================= 4. 요일별 시프트 종류·길이 ================= */
+console.log('— 요일별 시프트 조건 (월화 오픈 6시간 · 수목금 8시간 · 주말 불가)');
+const dc = S.parseConditionText('주말 불가 / 월화 오픈 6시간만 / 수목금 오미마 무관 8시간');
+ok('주말 불가 → 토·일 고정휴무', sameDays(dc.fixedOff, [0, 6]), JSON.stringify(dc.fixedOff));
+ok('월·화는 오픈만 · 6시간', dc.dayKinds[1] && dc.dayKinds[2] &&
+  dc.dayKinds[1].kinds.join(',') === 'open' && dc.dayKinds[1].len === 6 && dc.dayKinds[2].len === 6,
+  JSON.stringify(dc.dayKinds));
+ok('수·목·금은 종류 무관 · 8시간', [3, 4, 5].every(function (d) {
+  return dc.dayKinds[d] && dc.dayKinds[d].len === 8 && dc.dayKinds[d].kinds.length === 3;
+}), JSON.stringify(dc.dayKinds));
+const dc2 = S.parseConditionText('월화 오픈 6시간, 수목금 8시간');
+ok('쉼표로만 적어도 같은 해석', dc2.dayKinds[1].len === 6 && dc2.dayKinds[5].len === 8, JSON.stringify(dc2.dayKinds));
+ok('주말 마감 불가는 주말 근무를 막지 않음',
+  S.parseConditionText('주말 마감 불가').fixedOff.length === 0 &&
+  !S.parseConditionText('주말 마감 불가').dayKinds[6],
+  JSON.stringify(S.parseConditionText('주말 마감 불가')));
+ok('시작 시각 조건은 요일 시프트 조건이 아님',
+  Object.keys(S.parseConditionText('월 1:30-마감 화 4:00 목 4:00').dayKinds).length === 0,
+  JSON.stringify(S.parseConditionText('월 1:30-마감 화 4:00 목 4:00').dayKinds));
+ok('요일 범위 월~금 확장',
+  S.expandDayRanges('월~금') === '월화수목금' && S.expandDayRanges('금-일') === '금토일');
+
+const ansol = S.makeStaff({
+  name: '안솔', role: 'PT30', targetHours: 30,
+  fixedOff: dc.fixedOff, dayKinds: dc.dayKinds, memo: '주말 불가 / 월화 오픈 6시간만 / 수목금 오미마 무관 8시간'
+});
+const wk = '2026-12-07';
+const dd = S.datesOf(wk);
+ok('월요일 — 미들·마감 불가',
+  S.tplShift(ansol, dd[0], 'middle', 8) === '' && S.tplShift(ansol, dd[0], 'close', 8) === '',
+  [S.tplShift(ansol, dd[0], 'middle', 8), S.tplShift(ansol, dd[0], 'close', 8)].join('/'));
+ok('월요일 — 오픈 6시간만',
+  S.tplShift(ansol, dd[0], 'open', 6) === 'open6' && S.tplShift(ansol, dd[0], 'open', 8) === '',
+  S.tplShift(ansol, dd[0], 'open', 8) || S.tplShift(ansol, dd[0], 'open', 6));
+ok('수요일 — 8시간 오픈·미들·마감 모두 가능, 6시간 불가',
+  !!S.tplShift(ansol, dd[2], 'middle', 8) && !!S.tplShift(ansol, dd[2], 'close', 8) &&
+  S.tplShift(ansol, dd[2], 'close', 6) === '',
+  [S.tplShift(ansol, dd[2], 'middle', 8), S.tplShift(ansol, dd[2], 'close', 8), S.tplShift(ansol, dd[2], 'close', 6)].join('/'));
+ok('토·일은 근무 불가', !S.staffAvailableOn(ansol, dd[5]) && !S.staffAvailableOn(ansol, dd[6]));
+
+/* 자동 생성에서도 지켜지는가 */
+const roster4 = [
+  S.makeStaff({ name: '김하늘', role: 'SM', fixedOff: [3, 6] }),
+  S.makeStaff({ name: '전하준', role: 'MMC' }),
+  S.makeStaff({ name: '이도윤', role: 'FM' }),
+  S.makeStaff({ name: '박서연', role: 'FT' }),
+  S.makeStaff({ name: '최지호', role: 'FT' }),
+  ansol
+];
+const needs4 = [
+  { open: 2, middle: 1, close: 2 }, { open: 2, middle: 1, close: 2 },
+  { open: 2, middle: 1, close: 2 }, { open: 2, middle: 1, close: 2 },
+  { open: 2, middle: 1, close: 2 }, { open: 2, middle: 0, close: 2 },
+  { open: 2, middle: 0, close: 2 }
+];
+const asg4 = S.autoGenerate({ staff: roster4, assign: {}, needs: needs4 }, wk);
+const row4 = asg4['안솔'];
+const bad4 = row4.map(function (id, i) {
+  if (S.isOff(id)) return '';                        // 휴무는 허용
+  const k = S.kindOf(id), h = Math.round(S.hours(id));
+  if (i === 5 || i === 6) return '주말 근무 ' + id;
+  if (i === 0 || i === 1) return (k === 'open' && h === 6) ? '' : '월화 ' + id;
+  return h === 8 ? '' : '수목금 ' + id;
+}).filter(Boolean);
+ok('자동 생성 — 주말 없음 · 월화 open6 · 수목금 8시간', bad4.length === 0,
+  bad4.join(', ') + ' / ' + row4.map(function (id) { return S.shortName(id); }).join(' '));
+ok('자동 생성 — 조건 위에 주 최소 시간 채움',
+  S.staffStats({ staff: roster4, assign: asg4 }, wk).filter(function (x) { return x.name === '안솔'; })[0].hours >= 24,
+  S.staffStats({ staff: roster4, assign: asg4 }, wk).filter(function (x) { return x.name === '안솔'; })[0].hours + 'h');
+const v4 = S.validate({ staff: roster4, assign: asg4, needs: needs4 }, wk);
+ok('자동 생성 — 불가 시프트 오류 0', v4.items.filter(function (it) { return it.type === 'unavailable'; }).length === 0,
+  v4.items.filter(function (it) { return it.type === 'unavailable'; }).slice(0, 3).map(function (it) { return it.message; }).join(' / '));
+
+/* 손으로 어긴 경우 validate가 잡아내는가 */
+const manual = { staff: [ansol], assign: { '안솔': ['middle', 'open', 'close', 'close', 'close', 'off', 'off'] }, needs: needs4 };
+const v5 = S.validate(manual, wk);
+ok('검증 — 월요일 미들 배정을 오류로 잡음',
+  v5.items.some(function (it) { return it.staff === '안솔' && /월요일은 오픈 6시간만/.test(it.message); }),
+  v5.items.filter(function (it) { return it.staff === '안솔'; }).slice(0, 2).map(function (it) { return it.message; }).join(' / '));
+
 console.log('\n' + (process.exitCode ? '일부 실패' : '전체 통과'));
