@@ -53,7 +53,7 @@
     if (v == null) return '—';
     if (unit === 'share') return (v >= 0 ? '+' : '−') + Math.abs(v * 100).toFixed(1) + '%p';
     var sign = v > 0 ? '+' : v < 0 ? '−' : '';
-    if (unit === 'won') return sign + MS.wonShort(Math.abs(v)) + '원';
+    if (unit === 'won') return sign + won(Math.abs(v));
     if (unit === 'atv') return sign + MS.num(Math.round(Math.abs(v))) + '원';
     if (unit === 'qty') return sign + MS.num(Math.abs(v)) + '개';
     if (unit === 'rc') return sign + MS.num(Math.abs(v)) + '건';
