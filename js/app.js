@@ -100,6 +100,11 @@
     } catch (e4) {
       console.error(e4);
     }
+    try {
+      if (MS.CompareUI) MS.CompareUI.init();
+    } catch (e5) {
+      console.error(e5);
+    }
 
     var last = 'sales';
     try { last = localStorage.getItem('seongsuiro.tab') || 'sales'; } catch (e) {}

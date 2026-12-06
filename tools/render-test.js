@@ -82,6 +82,19 @@ waitReady().then(() => {
   check('주간 최신 주차', /11\/23주/.test(q('#weeklyTable').textContent), q('#weeklyLatest').textContent);
   check('상품군 추이 4행', qa('#weeklyCats tbody tr').length === 4, qa('#weeklyCats tbody tr').length);
   check('주간 인사이트', /맨즈 구성비/.test(q('#weeklyInsight').textContent));
+
+  // 월간 · 주간 · 일일 비교 (실데이터 11월만)
+  check('비교 카드 3탭', qa('#compareSeg button').length === 3);
+  check('월간 비교 — 한 달 안내', /다른 달 판매 RAW/.test(q('#cmpMonthBody').textContent) &&
+    qa('#cmpMonthBody table.data tbody tr').length >= 6, qa('#cmpMonthBody table.data tbody tr').length);
+  q('#compareSeg button[data-cmp="week"]').dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+  check('주간 비교 — 주차 선택 4개 이상', qa('#cmpWeekBar select option').length >= 4 &&
+    qa('#cmpWeekBody table.data tbody tr').length >= 6, qa('#cmpWeekBar select option').length);
+  check('주간 비교 — 조닝 표에 실제 조닝', /NEO GRUNGE|CITY LEISURE/.test(q('#cmpWeekBody').textContent));
+  q('#compareSeg button[data-cmp="day"]').dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+  check('일일 비교 — 겹쳐보기·날짜 선택', !!q('#cmpOverlayChart') && qa('#cmpDayA option').length >= 30 &&
+    qa('#cmpDayTables table.data tbody tr').length >= 6, qa('#cmpDayA option').length);
+  q('#compareSeg button[data-cmp="month"]').dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
   check('조닝 추이 행', qa('#zoneWeeklyTable tbody tr').length >= 20, qa('#zoneWeeklyTable tbody tr').length);
   check('조닝 매칭률 표시', /매칭률/.test(q('#zoneCoverage').textContent), q('#zoneCoverage').textContent.slice(0, 30));
   var allZoneRows = qa('#zoneWeeklyTable tbody tr').length;

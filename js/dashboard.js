@@ -705,6 +705,9 @@
     if (MS.WeeklyUI && MS.WeeklyUI.render) {
       try { MS.WeeklyUI.render(); } catch (e) { console.error(e); }
     }
+    if (MS.CompareUI && MS.CompareUI.render) {
+      try { MS.CompareUI.render(); } catch (e) { console.error(e); }
+    }
   };
 
   D.setDataset = function (ds, msg) {

@@ -54,6 +54,30 @@ wait().then(() => {
     qa('#tfSize .tf-row').length + '/' + qa('#tfColor .tf-row').length);
   check('데모 택스프리 자동 요약', qa('#tfInsight li').length >= 2, qa('#tfInsight li').length);
 
+  /* 월간 · 주간 · 일일 비교 */
+  check('비교 카드 · 3탭', !!q('#compareCard') && qa('#compareSeg button').length === 3);
+  check('데모 월간 비교 표', qa('#cmpMonthBody table.data tbody tr').length >= 6 && /증감률/.test(q('#cmpMonthBody').textContent),
+    qa('#cmpMonthBody table.data tbody tr').length);
+  check('데모 월간 비교 카테고리·조닝', qa('#cmpMonthBody .cmp-grid table').length === 2,
+    qa('#cmpMonthBody .cmp-grid table').length);
+  q('#compareSeg button[data-cmp="week"]').dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+  check('주간 비교 탭 전환', q('#cmpWeek').hidden === false && q('#cmpMonth').hidden === true);
+  check('데모 주간 비교 선택·표', qa('#cmpWeekBar select').length === 2 &&
+    qa('#cmpWeekBody table.data tbody tr').length >= 6, qa('#cmpWeekBody table.data tbody tr').length);
+  q('#compareSeg button[data-cmp="day"]').dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+  check('일일 비교 탭 전환', q('#cmpDay').hidden === false && q('#cmpWeek').hidden === true);
+  check('데모 겹쳐보기 차트·안내', !!q('#cmpOverlayChart') && /1~31일을 겹쳐/.test(q('#cmpOverlayNote').textContent),
+    q('#cmpOverlayNote').textContent.slice(0, 40));
+  check('데모 날짜 직접 비교', qa('#cmpDayBody #cmpDayA option').length >= 2 && qa('#cmpDayTables table.data tbody tr').length >= 6,
+    qa('#cmpDayTables table.data tbody tr').length);
+  var daySel = q('#cmpDayA');
+  if (daySel && daySel.options.length > 2) {
+    daySel.selectedIndex = 1;
+    daySel.dispatchEvent(new window.Event('change', { bubbles: true }));
+    check('날짜 변경 후 표 유지', qa('#cmpDayTables table.data tbody tr').length >= 6);
+  }
+  q('#compareSeg button[data-cmp="month"]').dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+
   const vmBtn = document.querySelector('.nav button[data-tab="vm"]');
   vmBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
   check('데모 VM 존', qa('#vmZones .zone-card').length === 9, qa('#vmZones .zone-card').length);
