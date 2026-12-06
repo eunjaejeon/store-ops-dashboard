@@ -116,10 +116,23 @@ roster.forEach(function (s) {
   info[s.name] = { hours: hours, lens: lens, kinds: kinds, days: days, role: s.role, target: s.targetHours };
 });
 
-/* 모든 직원이 목표 시간을 채웠는가 */
+/* 모든 직원이 주 최소 시간(targetHours)을 채웠는가 — 넘는 것은 문제 아님 */
 const short = roster.filter(function (s) { return info[s.name].hours < s.targetHours - 0.01; });
-ok('모든 직원이 주 목표 시간을 채움', short.length === 0,
+ok('모든 직원이 주 최소 시간을 채움', short.length === 0,
   short.map(function (s) { return s.name + ' ' + info[s.name].hours + '/' + s.targetHours; }).join(', '));
+
+/* 풀타이머는 목표가 32로 저장돼 있어도 40시간(5일) 이상 */
+const lowSM = S.makeStaff({ name: '김하늘', role: 'SM', targetHours: 32, maxHours: 48 });
+const lowNeeds = [
+  { open: 0, middle: 0, close: 0 },
+  { open: 1, middle: 0, close: 1 }, { open: 1, middle: 0, close: 1 },
+  { open: 1, middle: 0, close: 1 }, { open: 1, middle: 0, close: 1 },
+  { open: 1, middle: 0, close: 1 }, { open: 0, middle: 0, close: 0 }
+];
+const lowAsg = S.autoGenerate({ staff: [lowSM], assign: {}, needs: lowNeeds }, week);
+const lowInfo = S.staffStats({ staff: [lowSM], assign: lowAsg }, week)[0];
+ok('SM 목표 32h → 5일 40시간', lowInfo.hours >= 40 && lowInfo.days === 5,
+  lowInfo.hours + 'h / ' + lowInfo.days + '일');
 
 /* 풀타이머: 8시간 × 5일 */
 const fullBad = roster.filter(function (s) {
@@ -156,6 +169,47 @@ ok('SPT = 평일 spt4 5일 (20h)',
   sptRow.filter(function (id) { return id === 'spt4'; }).length === 5 &&
   sptRow.every(function (id, i) { return i < 5 ? id === 'spt4' : S.isOff(id); }),
   sptRow.join(','));
+
+/* 한 사람이 주 내내 오픈만/마감만 타지 않는가 (하드 제약 없는 직원) */
+function kindOptions(s) {
+  let n = 0;
+  ['open', 'middle', 'close'].forEach(function (k) {
+    if (!S.canKind(s, k)) return;
+    for (let d = 0; d < 7; d++) {
+      if (!S.staffAvailableOn(s, dates[d])) continue;
+      if (S.tplShift(s, dates[d], k, 8) || S.tplShift(s, dates[d], k, 6) || S.tplShift(s, dates[d], k, 4)) { n++; return; }
+    }
+  });
+  return n;
+}
+const mono = roster.filter(function (s) {
+  const x = info[s.name];
+  if (x.days < 2 || kindOptions(s) < 2) return false;
+  return !x.kinds.some(function (k) { return k !== x.kinds[0]; });
+});
+ok('오픈만/마감만 타는 직원 없음', mono.length === 0,
+  mono.map(function (s) { return s.name + ' ' + info[s.name].kinds.join(','); }).join(' / '));
+
+/* 오전 4시간(spt4)은 SPT·4시간 고정 직원만 */
+const spt4Bad = roster.filter(function (s) {
+  return !S.isFixed4(s) && (asg[s.name] || []).indexOf('spt4') >= 0;
+});
+ok('비-SPT 직원에게 오전 4시간(spt4) 없음', spt4Bad.length === 0,
+  spt4Bad.map(function (s) { return s.name + ' ' + s.role; }).join(', '));
+
+/* FT·FM·MMC — 금·토·일 중 하루는 휴무 (불가피하면 휴무 간격 3일 이상) */
+const wkndBad = [];
+roster.filter(function (s) { return ['FT', 'FM', 'MMC'].indexOf(s.role) >= 0; }).forEach(function (s) {
+  const work = info[s.name].days;
+  if (work.length < 5) return;
+  const w3 = [4, 5, 6].filter(function (d) { return work.indexOf(d) >= 0; });
+  if (w3.length < 3) return;
+  const off = [0, 1, 2, 3, 4, 5, 6].filter(function (d) { return work.indexOf(d) < 0; });
+  const gap = off.length >= 2 ? Math.min(Math.abs(off[0] - off[1]), 7 - Math.abs(off[0] - off[1])) : 0;
+  if (gap < 3) wkndBad.push(s.name + ' ' + s.role + ' 휴무 간격 ' + gap);
+});
+ok('FT·FM·MMC는 금·토·일 중 하루 휴무 (불가피하면 휴무 간격 3일 이상)', wkndBad.length === 0,
+  wkndBad.join(' / '));
 
 /* 수요일 오픈 FM 1명 */
 const fmWed = roster.filter(function (s) {
@@ -258,8 +312,7 @@ const tasg = S.autoGenerate(tight, week);
 const tv = S.validate({ staff: tight.staff, assign: tasg, needs: tightNeeds }, week);
 ok('목표가 모자라도 최소 인원은 채움 (넘치는 인원 허용)', tv.counts.coverage === 0,
   JSON.stringify(tv.counts));
-ok('그때는 목표 초과가 경고로만 표시', tv.counts.hours >= 1 &&
-  !tv.items.some(function (it) { return it.type === 'hours' && it.severity === 'error'; }),
+ok('목표(최소)를 넘겨 배정해도 경고 없음', tv.counts.hours === 0 && tv.counts.short === 0,
   JSON.stringify(tv.counts));
 
 console.log('\n' + (process.exitCode ? '일부 실패' : '전체 통과'));

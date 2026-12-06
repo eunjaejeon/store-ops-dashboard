@@ -240,7 +240,7 @@
     });
   }
 
-  var TYPE_LABEL = { mao: '마오', fixed: '고정휴무', req: '희망휴무', coverage: '인원', hours: '시간', short: '목표', unavailable: '불가', consecutive: '연속', manager: '관리자', fm: 'FM' };
+  var TYPE_LABEL = { mao: '마오', fixed: '고정휴무', req: '희망휴무', coverage: '인원', hours: '시간', short: '최소', unavailable: '불가', consecutive: '연속', manager: '관리자', fm: 'FM' };
 
   function renderAlerts(res) {
     var box = $('schedAlert');
@@ -340,8 +340,8 @@
       body += '<tr data-name="' + esc(s.name) + '">';
       body += '<td class="name-cell"><span class="nm">' + esc(s.name) + '</span><span class="role">' + esc(s.role) + '</span>' +
         (s.empNo ? '<span class="emp" title="사번">' + esc(s.empNo) + '</span>' : '') +
-        '<span class="hrs ' + (hrs > s.maxHours + 0.01 ? 'over' : '') + '">' + (hrs ? hrs.toFixed(1) + 'h' : '0h') +
-        ' / ' + (s.targetHours || 0) + 'h</span></td>';
+        '<span class="hrs ' + (hrs > s.maxHours + 0.01 ? 'over' : '') + '" title="주 최소 ' + (s.targetHours || 0) + '시간 이상">' +
+        (hrs ? hrs.toFixed(1) + 'h' : '0h') + ' / 최소 ' + (s.targetHours || 0) + 'h</span></td>';
       row.forEach(function (id, i) {
         var dow = S.dowOf(dates[i]);
         var v = viol[s.name + '|' + i];
@@ -440,7 +440,7 @@
     var html = '<thead><tr>' +
       '<th style="min-width:86px">이름</th><th style="min-width:52px">직급</th>' +
       '<th>고정휴무</th><th>가능 요일</th><th style="min-width:104px">희망휴무</th>' +
-      '<th style="min-width:104px">가능 시프트</th><th style="min-width:64px">주 목표</th><th style="min-width:64px">주 최대</th>' +
+      '<th style="min-width:104px">가능 시프트</th><th style="min-width:64px" title="주간 최소 근무시간 — 이 시간 이상 배정됩니다">주 최소</th><th style="min-width:64px">주 최대</th>' +
       '<th>마오</th><th style="min-width:150px">메모</th><th></th></tr></thead><tbody>';
 
     state.staff.forEach(function (s) {
@@ -747,7 +747,7 @@
       var wb = XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(S.toMatrix(vs, state.weekStart)), 'WWS');
       var stats = S.staffStats(vs, state.weekStart);
-      var sum = [['이름', '직급', '근무일수', '주 근무시간', '목표', '최대']];
+      var sum = [['이름', '직급', '근무일수', '주 근무시간', '최소', '최대']];
       stats.forEach(function (x) {
         var s = state.staff.filter(function (y) { return y.name === x.name; })[0];
         sum.push([x.name, x.role, x.days, +x.hours.toFixed(1), s ? s.targetHours : '', s ? s.maxHours : '']);
