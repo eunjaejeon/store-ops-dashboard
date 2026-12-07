@@ -86,6 +86,24 @@
     while (MS.NEEDS.length < 7) MS.NEEDS.push({ open: 8, middle: 2, close: 10 });
     MS.DEC_TARGETS = D.decTargets || {};
     MS.DEFAULT_WEEK = { start: D.weekStart || '', assign: D.defaultWeek || {} };
+    /* 주차별 기본 실제값 — data 주차 키({assign:{이름:[7]}}) 또는 {날짜:{이름:[7]}} 둘 다 받는다 */
+    MS.DEFAULT_WEEKS = {};
+    var weeks = D.weeks || {};
+    Object.keys(weeks).forEach(function (w) {
+      var rec = weeks[w];
+      if (!rec || typeof rec !== 'object') return;
+      var assign = rec.assign || rec;
+      if (!assign || !Object.keys(assign).length) return;
+      MS.DEFAULT_WEEKS[w] = {
+        start: w,
+        assign: assign,
+        targets: rec.assign ? (rec.targets || null) : null
+      };
+    });
+    if (MS.DEFAULT_WEEK.start && MS.DEFAULT_WEEK.assign &&
+      Object.keys(MS.DEFAULT_WEEK.assign).length && !MS.DEFAULT_WEEKS[MS.DEFAULT_WEEK.start]) {
+      MS.DEFAULT_WEEKS[MS.DEFAULT_WEEK.start] = MS.DEFAULT_WEEK;
+    }
     return D;
   };
 

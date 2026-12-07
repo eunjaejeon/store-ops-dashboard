@@ -209,26 +209,25 @@
     updateRestoreButton();
   }
 
-  /* 「WWS 실제값」 버튼 — 이 주에 업로드본이 있으면 그 주의 업로드본을, 없으면 시드 주의 실제값을 안내한다 */
+  /* 「WWS 실제값」 버튼 — 이 주에 업로드본이 있으면 그 주의 업로드본을, 없으면 이 주의 기본 실제값(시드)을 안내한다 */
   function updateRestoreButton() {
     var btn = $('btnRestore');
     if (!btn) return;
-    var dw = MS.DEFAULT_WEEK || {};
-    var seedWeek = dw.start || '';
-    var seedLabel = seedWeek ? S.label(seedWeek) : '';
     var imp = S.importedWeek(state, state.weekStart);
     var act = S.actualInfo(state, state.weekStart);
+    var seed = S.seedOfWeek(state.weekStart);
     if (imp) {
       btn.textContent = S.label(state.weekStart) + ' 업로드본';
       btn.title = '이 주에 업로드한 WWS 원본' + (imp.sheet ? '「' + imp.sheet + '」' : '') + '을 그대로 다시 불러옵니다 (다른 주로 이동하지 않습니다)';
-    } else if (seedWeek && state.weekStart === seedWeek) {
-      btn.textContent = seedLabel + ' 실제값';
-      btn.title = 'WWS ' + seedLabel + ' 주 실제 스케줄을 다시 불러옵니다';
+    } else if (seed) {
+      btn.textContent = S.label(state.weekStart) + ' 실제값';
+      btn.title = '이 주의 실제 WWS 스케줄(기본 자료)을 그대로 다시 불러옵니다 (다른 주로 이동하지 않습니다)';
     } else {
+      var seeds = S.seedWeeks();
       btn.textContent = 'WWS 실제값';
       btn.title = act.exists
-        ? '이 주에는 업로드본이 없습니다 — 누르면 ' + (seedLabel ? seedLabel + ' 주 실제값으로 이동합니다' : '안내만 합니다')
-        : '이 주에는 실제값이 없습니다' + (seedLabel ? ' — 누르면 ' + seedLabel + ' 주 실제값으로 이동합니다' : '');
+        ? '이 주에는 업로드본·기본 자료가 없습니다 — 누르면 ' + (seeds.length ? S.label(seeds[0]) + ' 주 실제값으로 이동합니다' : '안내만 합니다')
+        : '이 주에는 실제값이 없습니다' + (seeds.length ? ' — 누르면 ' + S.label(seeds[0]) + ' 주 실제값으로 이동합니다' : '');
     }
   }
 
@@ -259,8 +258,8 @@
   function viewInfoText(act, list) {
     if (act.kind === 'actual') {
       if (!act.exists) {
-        var seed = MS.DEFAULT_WEEK && MS.DEFAULT_WEEK.start;
-        return '이 주의 실제값이 아직 없습니다 — WWS 불러오기 또는 ' + (seed ? S.label(seed) + ' 실제값 버튼' : '실제값 불러오기') + '으로 등록하세요.';
+        var sd = S.seedOfWeek(state.weekStart);
+        return '이 주의 실제값이 아직 없습니다 — WWS 불러오기 또는 ' + (sd ? S.label(state.weekStart) + ' 실제값 버튼' : '실제값 불러오기') + '으로 등록하세요.';
       }
       if (act.from === 'import') return '업로드본' + (act.sheet ? ' 「' + act.sheet + '」' : '') + '을 그대로 보는 중입니다.';
       if (act.from === 'seed') return 'WWS ' + S.label(state.weekStart) + ' 주 실제 스케줄(기본 자료)입니다.';
@@ -305,12 +304,22 @@
     box.querySelectorAll('button[data-view]').forEach(function (b) {
       b.addEventListener('click', function () { selectView(b.dataset.view); });
     });
+    /* 「실제값으로 적용」은 실제값을 보고 있지 않을 때만 눌리는 버튼 */
+    var applyBtn = $('btnApplyActual');
+    if (applyBtn) {
+      var onActual = v.active === 'actual';
+      applyBtn.disabled = onActual;
+      applyBtn.textContent = onActual ? '지금 실제값' : '이 안을 실제값으로 확정';
+      applyBtn.title = onActual
+        ? '지금 실제값을 보고 있습니다. 1·2·3안·저장 대안을 볼 때만 실제값으로 확정할 수 있습니다.'
+        : '지금 보고 있는 안을 이 주의 실제값으로 확정합니다 (보고 있던 실제값은 덮어씁니다)';
+    }
   }
 
   function selectView(id) {
     var rec = S.selectView(state, state.weekStart, id);
     if (!rec) {
-      if (id === 'actual') { MS.toast('이 주의 실제값이 아직 없습니다. WWS를 불러오거나 「실제값으로 적용」을 눌러 등록하세요.'); return; }
+      if (id === 'actual') { MS.toast('이 주의 실제값이 아직 없습니다. 「WWS 불러오기」로 원본을 읽거나 「' + S.label(state.weekStart) + ' 실제값」 버튼을 눌러 등록하세요.'); return; }
       MS.toast('그 대안을 찾지 못했습니다.', 'bad');
       return;
     }
@@ -347,7 +356,10 @@
     var v = S.weekViews(state, week);
     var act = S.viewById(state, week, v.active);
     if (!act) return;
-    if (act.kind === 'actual') { MS.toast('이미 실제값을 보고 있습니다.'); return; }
+    if (act.kind === 'actual') {
+      MS.toast('지금은 실제값을 보고 있습니다. 1·2·3안이나 저장 대안을 열어 둔 뒤 「이 안을 실제값으로 확정」을 누르세요.');
+      return;
+    }
     if (!confirm(S.label(week) + ' 주 실제값을 「' + act.label + '」 내용으로 바꿀까요?\n지금 실제값은 덮어씁니다.')) return;
     S.setActual(state, week, S.cloneAssign(state.weeks[week] || {}), { from: 'manual' });
     S.selectView(state, week, act.id);   // 보던 안을 그대로 보여 준다
@@ -406,7 +418,7 @@
     var act = S.actualInfo(state, week);
     var cur = state.weeks[week] || {};
     if (v.active === 'actual') {
-      if (!act.exists) return '이 주의 실제값이 아직 없습니다 — WWS 불러오기나 「실제값으로 적용」으로 등록할 수 있습니다.';
+      if (!act.exists) return '이 주의 실제값이 아직 없습니다 — 「WWS 불러오기」나 「' + S.label(state.weekStart) + ' 실제값」 버튼으로 등록할 수 있습니다.';
       if (act.from === 'import' && cur._dirty !== true) {
         return 'WWS ' + S.label(week) + ' 주 업로드본' + (act.sheet ? '「' + act.sheet + '」' : '') + '을 그대로 불러온 상태입니다. 원본 시트에서 발견된 충돌을 표시합니다.';
       }
@@ -797,9 +809,33 @@
 
     var html = '<div class="who">' + esc(name) + ' · ' + S.label(date) + ' (' + MS.WEEKDAY[S.dowOf(date)] + ')' +
       (s ? ' <span style="opacity:.6">' + esc(s.role) + '</span>' : '') + '</div>';
+    /* 그 요일의 조건을 먼저 알리고, 조건에 어긋나는 시프트는 이유를 달아 흐리게 */
+    var dow = S.dowOf(date), dayWhy = '', condText = '';
+    if (s) {
+      if (!S.staffAvailableOn(s, date)) {
+        dayWhy = (s.fixedOff && s.fixedOff.indexOf(dow) >= 0) ? '고정휴무'
+          : (s.reqOff && s.reqOff.indexOf(date) >= 0) ? '희망휴무'
+            : (s.onlyDays && s.onlyDays.length && s.onlyDays.indexOf(dow) < 0) ? '가능 요일 아님'
+              : '근무 불가';
+      } else {
+        condText = S.dayCondText(s, dow);
+      }
+    }
+    var blocked = {};
+    state.templates.forEach(function (t) {
+      var why = s ? S.shiftBlockReason(s, date, t.id) : '';
+      if (why) blocked[t.id] = why;
+    });
+    var caption = dayWhy
+      ? '이 날은 근무할 수 없습니다 — ' + dayWhy
+      : (condText ? MS.WEEKDAY[dow] + '요일 조건 — ' + condText + '만 배정할 수 있습니다' : '');
+    if (caption) html += '<div class="cond">' + esc(caption) + '</div>';
     state.templates.forEach(function (t) {
       var h = S.hours(t.id);
-      html += '<button data-id="' + esc(t.id) + '"><span>' + esc(t.name) + '</span><span class="t">' + t.start + '–' + t.end + ' · ' + h.toFixed(1) + 'h</span></button>';
+      var why = blocked[t.id];
+      html += '<button data-id="' + esc(t.id) + '"' + (why ? ' class="blocked" title="' + esc(why) + '"' : '') + '>' +
+        '<span>' + esc(t.name) + (why ? ' <span class="why">' + esc(why) + '</span>' : '') + '</span>' +
+        '<span class="t">' + t.start + '–' + t.end + ' · ' + h.toFixed(1) + 'h</span></button>';
     });
     html += '<div class="sep"></div>';
     MS.OFF_CODES.forEach(function (o) {
@@ -861,13 +897,14 @@
 
   U.restore = function () {
     var week = state.weekStart;
-    var dw = MS.DEFAULT_WEEK;
 
     // 1) 이 주에 업로드한 원본이 있으면 — 그 주에서 그대로 다시 불러온다 (주를 옮기지 않는다)
     var imp = S.importedWeek(state, week);
     if (imp) {
       if (S.weekMatchesImport(state, week)) {
-        MS.toast('이 주(' + S.label(week) + ')는 업로드본' + (imp.sheet ? ' 「' + imp.sheet + '」' : '') + ' 그대로입니다.', 'good');
+        MS.toast('이 주(' + S.label(week) + ')는 업로드본' + (imp.sheet ? ' 「' + imp.sheet + '」' : '') + ' 그대로입니다. 「실제값」 탭에서 보고 있습니다.', 'good');
+        S.selectView(state, week, 'actual');
+        save(); U.render();
         return;
       }
       if (S.hasAssign(state.weeks[week]) &&
@@ -875,33 +912,40 @@
       S.restoreWeek(state, week);
       save();
       U.render();
-      MS.toast('WWS ' + S.label(week) + ' 주 업로드본을 불러왔습니다.', 'good');
+      MS.toast('WWS ' + S.label(week) + ' 주 업로드본을 「실제값」 탭에 불러왔습니다.', 'good');
       return;
     }
 
-    // 2) 이 주가 기본 실제값(시드) 주면 그대로 시드로 되돌린다
-    if (dw && dw.start === week) {
+    // 2) 이 주에 기본 실제값(시드)이 있으면 시드로 되돌린다 — 다른 주로 이동하지 않는다
+    var seed = S.seedOfWeek(week);
+    if (seed) {
+      if (!S.weekMatchesSeed(state, week) && S.hasAssign(state.weeks[week]) &&
+        !confirm(S.label(week) + ' 주 배정을 실제 WWS(기본 자료) 값으로 되돌립니다.\n계속할까요?')) return;
       S.restoreWeek(state, week);
       save();
       U.render();
-      MS.toast('WWS ' + S.label(week) + ' 주 실제 스케줄을 불러왔습니다.');
+      MS.toast('WWS ' + S.label(week) + ' 주 실제 스케줄을 「실제값」 탭에 불러왔습니다.', 'good');
       return;
     }
 
     // 3) 이 주의 실제값이 이미 등록돼 있으면 — 이 주를 그대로 둔다
     if (S.actualInfo(state, week).exists) {
-      MS.toast('이 주(' + S.label(week) + ')는 실제값으로 등록되어 있습니다. 11/30 기본 자료는 11/30 주에서 불러올 수 있습니다.');
+      MS.toast('이 주(' + S.label(week) + ')는 실제값으로 등록되어 있습니다. 「실제값」 탭에서 볼 수 있습니다.');
+      S.selectView(state, week, 'actual');
+      save(); U.render();
       return;
     }
 
-    // 4) 아무것도 없으면 — 11/30(시드) 주로 이동할지 먼저 물어본다
-    if (!dw || !dw.start) { MS.toast('WWS 실제값 자료가 없습니다.', 'bad'); return; }
-    if (!confirm('이 주(' + S.label(week) + ')에는 업로드한 WWS 원본이 없습니다.\n' +
-      S.label(dw.start) + ' 주 실제값(기본 자료)으로 이동해 불러올까요?')) return;
-    S.restoreWeek(state, dw.start);
+    // 4) 아무것도 없으면 — 기본 실제값이 있는 주로 이동할지 먼저 물어본다
+    var seeds = S.seedWeeks();
+    if (!seeds.length) { MS.toast('WWS 실제값 자료가 없습니다.', 'bad'); return; }
+    var goWeek = seeds[0];
+    if (!confirm('이 주(' + S.label(week) + ')에는 업로드본·기본 자료가 없습니다.\n' +
+      S.label(goWeek) + ' 주 실제값(기본 자료)으로 이동해 불러올까요?')) return;
+    S.restoreWeek(state, goWeek);
     save();
     U.render();
-    MS.toast('WWS ' + S.label(dw.start) + ' 주 실제 스케줄을 불러왔습니다.');
+    MS.toast('WWS ' + S.label(goWeek) + ' 주 실제 스케줄을 불러왔습니다.');
   };
 
   U.clear = function () {

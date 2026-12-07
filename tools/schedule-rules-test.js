@@ -272,6 +272,21 @@ ok('수요일 — 8시간 오픈·미들·마감 모두 가능, 6시간 불가',
   S.tplShift(ansol, dd[2], 'close', 6) === '',
   [S.tplShift(ansol, dd[2], 'middle', 8), S.tplShift(ansol, dd[2], 'close', 8), S.tplShift(ansol, dd[2], 'close', 6)].join('/'));
 ok('토·일은 근무 불가', !S.staffAvailableOn(ansol, dd[5]) && !S.staffAvailableOn(ansol, dd[6]));
+ok('화요일 — 오픈 6시간만 · 미들·마감 불가',
+  S.tplShift(ansol, dd[1], 'open', 6) === 'open6' && S.tplShift(ansol, dd[1], 'open', 8) === '' &&
+  S.tplShift(ansol, dd[1], 'middle', 8) === '' && S.tplShift(ansol, dd[1], 'close', 8) === '',
+  [S.tplShift(ansol, dd[1], 'open', 6), S.tplShift(ansol, dd[1], 'open', 8), S.tplShift(ansol, dd[1], 'middle', 8)].join('/'));
+ok('요일 조건 문구 — 월·화 모두 오픈 6시간',
+  (function (dow) { return [1, 2, 3].map(function (d) { return S.dayCondText(ansol, d); }).join(' / ') === '오픈 6시간 / 오픈 6시간 / 8시간' && S.dayCondText(ansol, 0) === ''; })(),
+  [0, 1, 2, 3].map(function (d) { return S.dayCondText(ansol, d); }).join(' / '));
+ok('시프트 선택 — 월·화 모두 오픈 6시간만 통과',
+  S.shiftBlockReason(ansol, dd[0], 'open6') === '' && /오픈 6시간/.test(S.shiftBlockReason(ansol, dd[0], 'open')) &&
+  S.shiftBlockReason(ansol, dd[1], 'open6') === '' && /오픈 6시간/.test(S.shiftBlockReason(ansol, dd[1], 'middle')) &&
+  S.shiftBlockReason(ansol, dd[2], 'open') === '' && /8시간/.test(S.shiftBlockReason(ansol, dd[2], 'open6')),
+  [dd[0], dd[1], dd[2]].map(function (d) { return S.shiftBlockReason(ansol, d, 'open') || 'ok'; }).join(' / '));
+ok('시프트 선택 — 주말은 고정휴무로 막힘',
+  S.shiftBlockReason(ansol, dd[5], 'open') === '고정휴무' && S.shiftBlockReason(ansol, dd[6], 'open') === '고정휴무',
+  S.shiftBlockReason(ansol, dd[5], 'open'));
 
 /* 자동 생성에서도 지켜지는가 */
 const roster4 = [
@@ -312,5 +327,9 @@ const v5 = S.validate(manual, wk);
 ok('검증 — 월요일 미들 배정을 오류로 잡음',
   v5.items.some(function (it) { return it.staff === '안솔' && /월요일은 오픈 6시간만/.test(it.message); }),
   v5.items.filter(function (it) { return it.staff === '안솔'; }).slice(0, 2).map(function (it) { return it.message; }).join(' / '));
+const v6 = S.validate({ staff: [ansol], assign: { '안솔': ['open6', 'open', 'off', 'off', 'off', 'off', 'off'] }, needs: needs4 }, wk);
+ok('검증 — 화요일 오픈(8시간) 배정도 오류로 잡음',
+  v6.items.some(function (it) { return it.staff === '안솔' && /화요일은 오픈 6시간만/.test(it.message); }),
+  v6.items.filter(function (it) { return it.staff === '안솔'; }).map(function (it) { return it.message; }).join(' / '));
 
 console.log('\n' + (process.exitCode ? '일부 실패' : '전체 통과'));

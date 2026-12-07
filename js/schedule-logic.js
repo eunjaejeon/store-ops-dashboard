@@ -416,6 +416,52 @@
     return '';
   };
 
+  /* 그 요일에 그 직원에게 걸린 시프트 조건을 짧게 — '오픈 6시간', '8시간', '오픈', '마감 불가', '09:00 이후' */
+  var KIND_WORD = { open: '오픈', middle: '미들', close: '마감' };
+  S.dayCondText = function (s, dow) {
+    if (!s) return '';
+    var parts = [];
+    var r = s.dayKinds && s.dayKinds[dow];
+    if (r) {
+      var kinds = (r.kinds || []).filter(Boolean);
+      if (kinds.length && kinds.length < 3) parts.push(kinds.map(function (k) { return KIND_WORD[k] || k; }).join('/'));
+      if (r.len) parts.push(r.len + '시간');
+      if (parts.length) return parts.join(' ');
+    }
+    if (s.noCloseByDay && s.noCloseByDay[dow]) parts.push('마감 불가');
+    if (s.minStartByDay && s.minStartByDay[dow] != null) parts.push(S.mmss(s.minStartByDay[dow]) + ' 이후');
+    return parts.join(' · ');
+  };
+
+  /* 그 직원이 그 날 그 시프트를 쓸 수 없는 이유 (쓸 수 있으면 '') — 셀 선택 팝오버·검사 공용
+     tplShift 와 같은 규칙을 시프트 단위로 풀어, 화면에서 '왜 안 되는지'를 보여 준다. */
+  S.shiftBlockReason = function (s, dateKey, id) {
+    if (!s || !id || S.isOff(id)) return '';
+    var t = S.tpl(id);
+    if (!t || !/^\d{1,2}:\d{2}$/.test(String(t.start))) return '';
+    var dow = S.dowOf(dateKey), kind = S.kindOf(id), len = S.hours(id);
+    if (!S.staffAvailableOn(s, dateKey)) {
+      if (s.fixedOff && s.fixedOff.indexOf(dow) >= 0) return '고정휴무';
+      if (s.onlyDays && s.onlyDays.length && s.onlyDays.indexOf(dow) < 0) return '가능 요일 아님';
+      return '근무 불가';
+    }
+    if (!S.canKind(s, kind)) return '가능 시프트 아님';
+    if (S.isFixed4(s) && !(kind === 'open' && len === 4)) return '평일 오전 4시간 고정';
+    var dk = s.dayKinds && s.dayKinds[dow];
+    if (dk) {
+      if (dk.kinds && dk.kinds.length && dk.kinds.length < 3 && dk.kinds.indexOf(kind) < 0) {
+        return S.dayCondText(s, dow) + '만 가능';
+      }
+      if (dk.len && +dk.len !== +len) return S.dayCondText(s, dow) + '만 가능';
+    }
+    if (kind === 'close' && s.noCloseByDay && s.noCloseByDay[dow]) return '마감 불가';
+    if (kind === 'open' && len === 4 && !S.isFixed4(s)) return '오전 4시간은 SPT만';
+    if (s.minStartByDay && s.minStartByDay[dow] != null && S.minutesOf(t.start) < s.minStartByDay[dow]) {
+      return S.mmss(s.minStartByDay[dow]) + ' 이후만';
+    }
+    return '';
+  };
+
   /* 그날 넣을 수 있는 가장 긴 시프트 (0이면 그날은 근무 불가) */
   S.staffMaxLenOn = function (s, dateKey) {
     if (!S.staffAvailableOn(s, dateKey)) return 0;
@@ -2312,22 +2358,73 @@
     return out;
   };
 
+  /* 주차별 기본 실제값(시드) — MS.DEFAULT_WEEKS[주차] 를 먼저 보고,
+     없으면 MS.DEFAULT_WEEK(기존 한 주 시드)를 본다.
+     자료 모양은 { assign: {이름: [7]} } 또는 {이름: [7]} 둘 다 받는다. */
+  function seedWeekOf(week) {
+    if (!week) return null;
+    var all = MS.DEFAULT_WEEKS || null;
+    var rec = (all && all[week]) || null;
+    if (!rec) {
+      var dw = MS.DEFAULT_WEEK;
+      if (dw && dw.start === week) rec = dw;
+    }
+    if (!rec) return null;
+    var assign = rec.assign || rec;
+    if (!assign || typeof assign !== 'object') return null;
+    if (!Object.keys(assign).length) return null;
+    return { start: week, assign: assign, targets: rec.assign ? (rec.targets || null) : null };
+  }
+  S.seedOfWeek = seedWeekOf;
+
+  /* 시드 주차 목록 (최근 주가 앞) */
+  S.seedWeeks = function () {
+    var out = [];
+    var all = MS.DEFAULT_WEEKS || {};
+    Object.keys(all).forEach(function (w) { if (seedWeekOf(w)) out.push(w); });
+    var dw = MS.DEFAULT_WEEK && MS.DEFAULT_WEEK.start;
+    if (dw && seedWeekOf(dw) && out.indexOf(dw) < 0) out.push(dw);
+    return out.sort().reverse();
+  };
+
+  /* 시드를 명단 전체 기준 배정 맵으로 — 시드에 없는 직원은 빈 칸 */
+  function seedAssignMap(seed, staff) {
+    var map = {};
+    (staff || []).forEach(function (s) {
+      map[s.name] = ((seed && seed.assign && seed.assign[s.name]) || []).slice(0, 7);
+      while (map[s.name].length < 7) map[s.name].push('');
+    });
+    // 명단에 아직 없는 이름(파일에만 있는 직원)도 그대로 남긴다
+    Object.keys((seed && seed.assign) || {}).forEach(function (n) {
+      if (map[n]) return;
+      map[n] = (seed.assign[n] || []).slice(0, 7);
+    });
+    return map;
+  }
+  S.seedAssignMap = seedAssignMap;
+
+  /* 지금 작업판이 시드 그대로인지 */
+  S.weekMatchesSeed = function (state, week) {
+    var seed = seedWeekOf(week);
+    if (!seed) return false;
+    return S.assignSig(seedAssignMap(seed, state && state.staff)) === S.assignSig((state && state.weeks && state.weeks[week]) || {});
+  };
+
   /* 저장본을 읽은 뒤 — 활성 보기의 배정을 작업판과 다시 이어 붙이고,
      보기 정보가 없는 예전 저장본은 지금 작업판을 실제값으로 옮겨 둔다 */
   S.migrateViews = function (state) {
     if (!state) return state;
     state.views = state.views || {};
     state.weeks = state.weeks || {};
-    var dw = (MS.DEFAULT_WEEK && MS.DEFAULT_WEEK.start) || '';
     Object.keys(state.weeks).forEach(function (w) {
       var v = state.views[w];
       if (!v) {
         v = state.views[w] = { active: 'actual', actual: null, variants: [] };
         var imp = state.importedWeeks && state.importedWeeks[w];
         var from = imp ? 'import' : '';
-        if (!from && w === dw && dw.assign) {
+        if (!from && seedWeekOf(w)) {
           // 기본 자료 그대로인 주만 'seed' — 자동 생성·수정을 거쳤으면 직접 관리한 실제값
-          from = S.assignSig(dw.assign) === S.assignSig(state.weeks[w]) ? 'seed' : 'manual';
+          from = S.weekMatchesSeed(state, w) ? 'seed' : 'manual';
         }
         if (!from && S.hasAssign(state.weeks[w])) from = 'manual';
         v.actual = {
@@ -2356,7 +2453,6 @@
   S.restoreWeek = function (state, week) {
     if (!state) return { source: 'none', week: '' };
     var w = week || state.weekStart;
-    var dw = (MS.DEFAULT_WEEK && MS.DEFAULT_WEEK.start) || '';
     var rec = (state.importedWeeks && state.importedWeeks[w]) || null;
     if (rec) {
       var assign = {};
@@ -2374,13 +2470,14 @@
       state.weekStart = w;
       return { source: 'import', week: w, record: rec, assign: assign };
     }
-    if (dw && dw.start === w) {
-      var map = {};
-      (state.staff || []).forEach(function (s) {
-        map[s.name] = ((dw.assign || {})[s.name] || ['', '', '', '', '', '', '']).slice(0, 7);
-      });
-      state.weeks[w] = map;
+    var seed = seedWeekOf(w);
+    if (seed) {
+      var map = seedAssignMap(seed, state.staff);
       S.setActual(state, w, map, { from: 'seed', at: new Date().toISOString() });
+      if (seed.targets) {
+        state.targets = state.targets || {};
+        Object.keys(seed.targets).forEach(function (d) { state.targets[d] = seed.targets[d]; });
+      }
       state.weekStart = w;
       return { source: 'seed', week: w, assign: map };
     }

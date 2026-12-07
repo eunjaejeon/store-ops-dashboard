@@ -345,6 +345,41 @@ waitReady().then(() => {
     JSON.stringify(st.weeks['2026-12-07'][firstName]));
   check('복원 후에도 주 유지', st.weekStart === '2026-12-07', st.weekStart);
 
+  // ---- 메모 조건 표시: 월·화 모두 (요일 인덱스 밀림 회귀) ----
+  const condText = '주말 불가 / 월화 오픈 6시간만 / 수목금 오미마 무관 8시간';
+  const cond = W.parseConditionText(condText);
+  st.staff.push(W.makeStaff({
+    name: '테스트솔', role: 'PT30', targetHours: 30,
+    fixedOff: cond.fixedOff, dayKinds: cond.dayKinds, memo: condText
+  }));
+  SU.render();
+  const prow = document.querySelector('#staffTable tr[data-name="테스트솔"]');
+  const memoCell = prow && prow.children[9];
+  check('메모 조건 표시 — 월·화 모두 오픈 6시간',
+    !!memoCell && /메모 조건: 월 오픈 6시간 · 화 오픈 6시간 · 수 8시간 · 목 8시간 · 금 8시간/.test(memoCell.textContent),
+    memoCell && memoCell.textContent.trim());
+
+  // 시프트 팝오버 — 그 요일 조건과 막힌 시프트 사유를 보여 준다
+  const mondayCell = Array.from(qa('button.cell')).filter((b) => b.dataset.name === '테스트솔' && b.dataset.day === '0')[0];
+  if (mondayCell) mondayCell.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+  const pop = q('#shiftPop');
+  check('시프트 팝오버 — 월요일 조건 안내', /월요일 조건 — 오픈 6시간/.test(pop.textContent), pop.textContent.slice(0, 80));
+  const popOpen = Array.from(pop.querySelectorAll('button[data-id]')).filter((b) => b.dataset.id === 'open')[0];
+  const popOpen6 = Array.from(pop.querySelectorAll('button[data-id]')).filter((b) => b.dataset.id === 'open6')[0];
+  check('시프트 팝오버 — 조건 밖 시프트는 사유 표시',
+    !!popOpen && /blocked/.test(popOpen.className) && /오픈 6시간/.test(popOpen.textContent) &&
+    !!popOpen6 && !/blocked/.test(popOpen6.className),
+    popOpen && popOpen.textContent.trim());
+  pop.classList.remove('open');
+
+  // 실제값을 보고 있을 때는 「이 안을 실제값으로 확정」이 눌리지 않는다
+  q('#btnAuto').dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+  check('대안 보기 — 실제값 확정 버튼 활성', q('#btnApplyActual').disabled === false && /확정/.test(q('#btnApplyActual').textContent),
+    q('#btnApplyActual').textContent + ' / ' + q('#btnApplyActual').disabled);
+  q('#schedViewTabs button[data-view="actual"]').dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+  check('실제값 보기 — 실제값 확정 버튼 비활성', q('#btnApplyActual').disabled === true && /지금 실제값/.test(q('#btnApplyActual').textContent),
+    q('#btnApplyActual').textContent + ' / ' + q('#btnApplyActual').disabled);
+
   if (errors.length) {
     console.log('\nJS 오류:');
     errors.slice(0, 12).forEach((e) => console.log('  ' + e.slice(0, 400)));

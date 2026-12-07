@@ -450,4 +450,52 @@ S.migrateViews(old5);
 ok('예전 저장본 마이그레이션', S.actualInfo(old5, '2026-12-07').from === 'manual' && old5.weeks['2026-12-07']['김하늘'][0] === 'open',
   S.actualInfo(old5, '2026-12-07').from);
 
+/* 5-7. 주차별 기본 실제값(시드) — 업로드본이 없어도 그 주 실제값을 되살린다 */
+console.log('— 주차별 시드(기본 실제값)');
+MS.DEFAULT_WEEK = { start: '2026-11-30', assign: { '김하늘': ['open', 'off', 'off', 'off', 'off', 'off', 'off'] } };
+MS.DEFAULT_WEEKS = {
+  '2026-11-30': { start: '2026-11-30', assign: MS.DEFAULT_WEEK.assign },
+  '2026-12-07': {
+    start: '2026-12-07',
+    assign: {
+      '김하늘': ['close', 'off', 'off', 'open', 'close', 'off', 'close'],
+      '이도윤': ['off', 'close', 'close', 'off', 'open', 'close', 'open']
+    },
+    targets: { '2026-12-07': 28000000 }
+  }
+};
+const st6 = {
+  weekStart: '2026-12-07',
+  staff: [
+    S.makeStaff({ name: '김하늘', role: 'SM' }),
+    S.makeStaff({ name: '이도윤', role: 'FM' }),
+    S.makeStaff({ name: '박서연', role: 'FT' })
+  ],
+  weeks: { '2026-12-07': { '김하늘': ['open', 'open', 'open', 'open', 'open', 'open', 'open'] } },
+  needs: [], targets: {}, templates: JSON.parse(JSON.stringify(MS.TEMPLATES))
+};
+S.migrateViews(st6);
+ok('시드 주차 목록 — 최근 주가 앞', S.seedWeeks().join(',') === '2026-12-07,2026-11-30', S.seedWeeks().join(','));
+const r6 = S.restoreWeek(st6, '2026-12-07');
+ok('업로드본 없어도 시드로 복원', r6.source === 'seed' && st6.weekStart === '2026-12-07', r6.source + ' / ' + st6.weekStart);
+ok('시드 배정 그대로 — 화요일 휴무', (st6.weeks['2026-12-07']['김하늘'] || []).join(',') === 'close,off,off,open,close,off,close',
+  (st6.weeks['2026-12-07']['김하늘'] || []).join(','));
+ok('시드 복원 — 명단에 없는 직원은 빈 칸', (st6.weeks['2026-12-07']['박서연'] || []).every(function (v) { return v === ''; }),
+  JSON.stringify(st6.weeks['2026-12-07']['박서연']));
+ok('시드 복원 — 실제값(seed)으로 등록', S.actualInfo(st6, '2026-12-07').from === 'seed', S.actualInfo(st6, '2026-12-07').from);
+ok('시드 복원 — 목표 매출도 반영', st6.targets['2026-12-07'] === 28000000, st6.targets['2026-12-07']);
+ok('시드 그대로면 weekMatchesSeed', S.weekMatchesSeed(st6, '2026-12-07') === true);
+st6.weeks['2026-12-07']['김하늘'][0] = 'open';
+ok('손대면 weekMatchesSeed 거짓', S.weekMatchesSeed(st6, '2026-12-07') === false);
+ok('시드 없는 주는 복원하지 않음', S.restoreWeek(st6, '2026-12-14').source === 'none');
+
+/* 시드가 있는 저장본은 '기본 자료 그대로'로 마이그레이션된다 */
+const seedState = {
+  weekStart: '2026-12-07', staff: st6.staff,
+  weeks: { '2026-12-07': S.seedAssignMap(S.seedOfWeek('2026-12-07'), st6.staff) }
+};
+S.migrateViews(seedState);
+ok('시드 그대로인 저장본 → from:seed', S.actualInfo(seedState, '2026-12-07').from === 'seed',
+  S.actualInfo(seedState, '2026-12-07').from);
+
 console.log('\n' + (process.exitCode ? '일부 실패' : '전체 통과'));
