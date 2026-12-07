@@ -694,7 +694,7 @@
     });
     var cap = $('zoneTrendCap');
     if (cap) {
-      var txt = '완전한 7일 주차(월–일) · ' + ((res.meta && res.meta.zoningSource) || '11월 조닝맵') +
+      var txt = '완전한 7일 주차(월–일) · ' + ((res.meta && res.meta.zoningSource) || '조닝맵') +
         ' 상품명 매칭 기준 · 선을 누르면 해당 주차 변동 분석';
       if (shared.length) {
         txt += ' · 공용 VP(' + shared.map(function (z) { return z.name; }).join(', ') + ')는 맨즈·우먼즈 어느 쪽에도 넣지 않았습니다' +
@@ -750,7 +750,7 @@
 
     var cov = latest.coverage;
     var mt = res.meta || {};
-    $('zoningCap').textContent = '판매 RAW 상품명 ↔ ' + ((mt.zoningSource) || '11월 조닝맵') + ' 상품명 매칭 기준 · ' + latest.label;
+    $('zoningCap').textContent = '판매 RAW 상품명 ↔ ' + ((mt.zoningSource) || '조닝맵') + ' 상품명 매칭 기준 · ' + latest.label;
     var matched = latest.matchedRev;
     var mq = mt.matchQuality || {};
     $('zoneCoverage').innerHTML =

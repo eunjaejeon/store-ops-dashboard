@@ -60,7 +60,7 @@
     var rows = ds.rows || [];
     var styles = ds.styles || [];
 
-    /* 조닝 매칭 — 기존 주간 분석과 같은 11월 조닝맵 기준 */
+    /* 조닝 매칭 — 기존 주간 분석과 같은 조닝맵 기준 */
     var matcher = null;
     if (MS.Zoning && opts.zoning) {
       try { matcher = MS.Zoning.buildMatcher(opts.zoning); } catch (e) { matcher = null; }

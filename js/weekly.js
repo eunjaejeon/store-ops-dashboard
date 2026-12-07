@@ -1113,10 +1113,10 @@
     var cov = res.latest && res.latest.total ? res.latest.coverage : 0;
     var mt = res.meta || {};
     lines.push('');
-    lines.push('※ 조닝 매출은 11월 조닝맵 상품명 매칭 기준(전체 매출의 ' + MS.pct(cov, 1) + ' 집계). ' +
+    lines.push('※ 조닝 매출은 ' + (mt.zoningSource || '조닝맵') + ' 상품명 매칭 기준(전체 매출의 ' + MS.pct(cov, 1) + ' 집계). ' +
       '복수 조닝 중복 ' + MS.num(mt.ambiguous || 0) + '종, 조닝맵 미등록 ' + MS.num(mt.notInMap || 0) + '종은 제외.');
     if (mt.fixedZones && mt.fixedZones.length) {
-      lines.push('※ VP 고정 레이아웃: ' + mt.fixedZones.join(' · ') + ' — 11월 조닝맵 기준 유지.');
+      lines.push('※ VP 고정 레이아웃: ' + mt.fixedZones.join(' · ') + ' — 조닝맵 기준 유지.');
     }
     return lines.join('\n');
   };

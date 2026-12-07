@@ -606,7 +606,7 @@
     box.innerHTML = html;
   }
 
-  /* ---------------- 11월 VP 고정 레이아웃 ---------------- */
+  /* ---------------- VP 고정 레이아웃 ---------------- */
   function renderVpFixed() {
     var box = $('vmVpFixed');
     if (!box) return;
