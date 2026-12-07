@@ -189,7 +189,7 @@ node tools/build_encrypted_bundle.mjs
 ### 5. 도면 · 조닝맵
 - **최신 M/W 조닝 플랜** — 도면의 구역 블록을 입구→안쪽 순서로 나열하고, 각 블록의 집기(예: `CITY LEISURE · 아일랜드 행잉 4기`, `ESSTENTIAL KNIT_FOCUS ZONE · 포커스 테이블 1기`, `POET GIRL · 곡선 벽 행잉 2기`)를 보여 줍니다.
 - **매장 구역 집기** — 평면도 기준 9개 구역(면적·피팅룸·저장 포함) 카드
-- **조닝맵 기준표** — 존 이름·성별·카테고리·용량, 켜고 끄기·용량 조정 (배치에 즉시 반영)
+- **조닝맵 기준표** — 존 이름·성별·카테고리·용량, 켜고 끄기·용량 조정 (배치에 즉시 반영). 성별은 조닝맵 표기를 따릅니다 — `F1`·`F2`는 층 구분이라 남성 F1(Heliot Emil·PLUS LINE·CITY WORKERS)·F2(WASHABLE KNIT·ESSENTIAL FORMAL)와 우먼 F1(CORPORATE GIRL·PLUS LINE)·F2(CONTEMPORARY FORMAL·ESSENTIAL FORMAL)가 따로 있고, ESSENTIAL FORMAL(F2)은 남녀 상품이 함께 있어 공용 존으로 둡니다.
 
 ### 6. 재고 · 입고 관리
 - **재고·입고 KPI** — 재고 입력/미입력, 결품·2주 미만, 재고 과다, 입고 예정(품번·수량·기간)

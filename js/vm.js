@@ -83,12 +83,17 @@
   };
 
   V.defaultState = function (vmData) {
+    var zoning = global.SEONGSUIRO_ZONING;
+    var zmeta = {};
+    ((zoning && zoning.zones) || []).forEach(function (z) { zmeta[z.id] = z; });
     var zones = (vmData && vmData.zones ? vmData.zones : []).map(function (z) {
+      /* 성별·전용 여부 같은 존 성격은 조닝맵을 따른다 (VM 데이터에 묻힌 오기 방지) */
+      var m = zmeta[z.id] || {};
       return {
         id: z.id, name: z.name,
         label: MS.Zoning ? MS.Zoning.label(z) : z.name,
         code: MS.Zoning ? MS.Zoning.code(z) : '',
-        gender: z.gender, cats: z.cats.slice(), cap: z.cap, kind: z.kind,
+        gender: m.gender || z.gender, cats: z.cats.slice(), cap: z.cap, kind: z.kind,
         note: z.note || '', fixed: z.fixed != null ? !!z.fixed : z.kind === 'vp', on: true
       };
     });

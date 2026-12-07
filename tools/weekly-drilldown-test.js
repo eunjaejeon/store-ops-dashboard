@@ -70,9 +70,15 @@ check('맨즈 차트에 M1~M5 · Heliot Emil · VP UTILITY',
   men.zones.map(z => z.name).join(' / '));
 check('우먼즈 차트에 W1~W6 · F1 · F2 · POET GIRL',
   ['CITY LEISURE (W1)', 'DOWNTOWN GIRL (W2)', 'SOFT GRANOLA GIRL (W3)', 'BASIC ZONE (W4)',
-    'GIRLISH PUNK (W5)', 'ESSENTIAL DENIM (W6)', 'PLUS LINE (F1)', 'ESSENTIAL FORMAL (F2)', 'POET GIRL (VP)']
+    'GIRLISH PUNK (W5)', 'ESSENTIAL DENIM (W6)', 'PLUS LINE (F1)', 'CONTEMPORARY FORMAL (F2)', 'POET GIRL (VP)']
     .every(n => women.zones.some(z => z.name === n)),
   women.zones.map(z => z.name).join(' / '));
+/* 남성 F1/F2(CITY WORKERS·WASHABLE KNIT)는 남성 차트, ESSENTIAL FORMAL(F2)은 남녀 공용 존 */
+check('남성 F1/F2 조닝은 남성 차트', men.zones.some(z => z.name === 'CITY WORKERS (F1)') &&
+  men.zones.some(z => z.name === 'WASHABLE KNIT (F2)'), men.zones.map(z => z.name).join(' / '));
+check('공용 ESSENTIAL FORMAL(F2)은 공용으로 안내', men.shared.some(z => z.id === 'f2-ef') &&
+  !men.zones.some(z => z.id === 'f2-ef') && !women.zones.some(z => z.id === 'f2-ef'),
+  men.shared.map(z => z.name).join(' '));
 
 /* ---------- 2. 전주 대비 상승/하락 상품 · 등락률 ---------- */
 const KEY = '2026-11-23';

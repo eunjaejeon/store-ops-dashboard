@@ -92,11 +92,11 @@ ZONE_META = {
     'm5-nb':    ('M5', 'NEW BASIC', '남성', 'base', ['니트·가디건', '티셔츠', '이너웨어'], 10, ''),
     'f1-he':    ('F1', 'Heliot Emil', '남성', 'focus', ['아우터', '니트·가디건', '팬츠'], 6, '컬래버'),
     'f1-plus':  ('F1', 'PLUS LINE', '우먼', 'base', ['아우터', '니트·가디건', '팬츠'], 8, '플러스 사이즈'),
-    'f1-cw':    ('F1', 'CITY WORKERS', '우먼', 'base', ['아우터', '셔츠·블라우스', '팬츠'], 10, ''),
+    'f1-cw':    ('F1', 'CITY WORKERS', '남성', 'base', ['아우터', '셔츠·블라우스', '팬츠'], 10, '남성 F1 (12월 조닝맵 p.49–52)'),
     'f1-cg':    ('F1', 'CORPORATE GIRL', '우먼', 'base', ['아우터', '니트·가디건', '팬츠'], 6, '도면·조닝맵 모두 상품 목록 없음(스타일링 섹션)'),
-    'f2-wk':    ('F2', 'WASHABLE KNIT', '우먼', 'base', ['니트·가디건'], 6, ''),
+    'f2-wk':    ('F2', 'WASHABLE KNIT', '남성', 'base', ['니트·가디건'], 6, '남성 F2 (12월 조닝맵 p.53)'),
     'f2-cf':    ('F2', 'CONTEMPORARY FORMAL', '우먼', 'base', ['아우터', '원피스·스커트', '셔츠·블라우스'], 10, ''),
-    'f2-ef':    ('F2', 'ESSENTIAL FORMAL', '우먼', 'base', ['셔츠·블라우스', '팬츠', '니트·가디건'], 10, ''),
+    'f2-ef':    ('F2', 'ESSENTIAL FORMAL', '공용', 'base', ['셔츠·블라우스', '아우터', '팬츠', '니트·가디건'], 10, '남성 F2(p.54–56) + 우먼 F2(p.85) 공용 존'),
     'w1-cl':    ('W1', 'CITY LEISURE', '우먼', 'focus', ['아우터', '스웻·후드', '팬츠'], 8, ''),
     'w2-dg':    ('W2', 'DOWNTOWN GIRL', '우먼', 'base', ['아우터', '니트·가디건'], 8, ''),
     'w2-knit':  ('W2', 'ESSENTIAL KNIT', '우먼', 'base', ['니트·가디건'], 8, ''),
@@ -210,6 +210,9 @@ def parse_item(text):
     name = re.sub(r'\s+', ' ', t).strip()
     name = name.replace('[', '').replace(']', '').strip()
     if len(name) < 2:
+        return None
+    # 'Large'·'특점' 같은 크기·구분 표시만 남은 칸은 상품이 아니다
+    if re.fullmatch(r'(Large|Small|특점|축소|\d+)(\s*(Large|Small|특점|축소|\d+))*', name):
         return None
     return {'name': name, 'color': color, 'tags': tags}
 

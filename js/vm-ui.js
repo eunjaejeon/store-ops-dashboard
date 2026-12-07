@@ -42,7 +42,7 @@
             var ex = null;
             s.zones.forEach(function (x) { if (x.id === z.id) ex = x; });
             if (!ex) { s.zones.push(z); return; }
-            ex.name = z.name; ex.label = z.label; ex.code = z.code; ex.fixed = z.fixed;
+            ex.name = z.name; ex.label = z.label; ex.code = z.code; ex.fixed = z.fixed; ex.gender = z.gender;
             if (!ex.cats || !ex.cats.length) ex.cats = z.cats;
             if (ex.cap == null) ex.cap = z.cap;
           });

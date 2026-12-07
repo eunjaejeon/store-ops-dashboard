@@ -42,8 +42,12 @@ const planCodes = Object.keys(res.plan);
 check('계획 생성', planCodes.length > 150, planCodes.length + '개');
 
 /* 존별 상품 목록 (조닝맵) */
-const productsOf = {};
-(zoning.zones || []).forEach((z) => { productsOf[z.id] = new Set(z.products || []); });
+const productsOf = {}, productsNorm = {};
+(zoning.zones || []).forEach((z) => {
+  productsOf[z.id] = new Set(z.products || []);
+  productsNorm[z.id] = new Set((z.products || []).map((p) => MS.Zoning.norm(p)));
+});
+const nameKey = (raw) => MS.Zoning.norm(MS.Zoning.split(raw).name);
 
 /* 1) 조닝맵 매칭 정보가 계획 행마다 붙는다 */
 const withZoning = planCodes.filter((c) => res.metrics[c] && res.metrics[c].zoning).length;
@@ -58,7 +62,7 @@ check('전용 존 = ALESSANDRO · Heliot Emil',
 
 exclusiveZones.forEach((z) => {
   const rows = planCodes.filter((c) => res.plan[c].zone === z.id);
-  const wrong = rows.filter((c) => !productsOf[z.id].has((res.metrics[c].name || '').trim()));
+  const wrong = rows.filter((c) => !productsNorm[z.id].has(nameKey(res.metrics[c].name || '')));
   check('전용 존 ' + z.label + ' — 다른 상품 없음', wrong.length === 0,
     rows.length + '개 중 ' + wrong.length + '개 이탈' +
     (wrong.length ? ': ' + wrong.slice(0, 3).map((c) => res.metrics[c].name).join(' / ') : ''));
@@ -70,12 +74,15 @@ check('ALESSANDRO 존에 알레산드로 외 상품 없음',
   alRows.every((c) => /아비스/.test(res.metrics[c].name || '')),
   alRows.length + '개');
 
-/* 4) 빅토리아 울 니트 = M1 BALMACAAN COAT & VICTORIA WOOL (알레산드로 아님) */
+/* 4) 조닝맵 M1 BALMACAAN 목록에 있는 빅토리아 울 니트는 그 존으로 (알레산드로 아님) */
 const victoria = planCodes.filter((c) => /^\[빅토리아 울\]/.test(res.metrics[c].name || '') && !res.plan[c].vpFixed);
-const vWrong = victoria.filter((c) => res.plan[c].zone !== 'm1-coat');
-check('빅토리아 울 상품은 M1 BALMACAAN으로', victoria.length > 0 && vWrong.length === 0,
-  victoria.length + '개 중 ' + vWrong.length + '개 이탈' +
+const victoriaInMap = victoria.filter((c) => productsNorm['m1-coat'].has(nameKey(res.metrics[c].name || '')));
+const vWrong = victoriaInMap.filter((c) => res.plan[c].zone !== 'm1-coat');
+check('빅토리아 울(조닝맵 등재) 상품은 M1 BALMACAAN으로', victoriaInMap.length > 0 && vWrong.length === 0,
+  victoriaInMap.length + '개 중 ' + vWrong.length + '개 이탈' +
   (vWrong.length ? ': ' + vWrong.slice(0, 3).map((c) => res.metrics[c].name + '→' + res.plan[c].zone).join(' / ') : ''));
+check('빅토리아 울 상품이 ALESSANDRO로 가지 않음',
+  victoria.every((c) => res.plan[c].zone !== 'm1-al'), victoria.length + '개');
 
 /* 5) 조닝맵에서 정해진 존에 그대로 배치 (자리 부족으로 밀린 것 제외) */
 const matched = planCodes.filter((c) => res.metrics[c].zoning && res.metrics[c].zoning.zone);
@@ -89,6 +96,17 @@ const fallbackInExclusive = planCodes.filter((c) =>
   exclusiveZones.some((z) => z.id === res.plan[c].zone) && !res.metrics[c].zoning);
 check('미매칭 상품은 전용 존에 배치되지 않음', fallbackInExclusive.length === 0,
   fallbackInExclusive.length + '개');
+
+/* 6-b) 성별 — 남성 F1/F2(CITY WORKERS·WASHABLE KNIT)는 남성 존, 배치도 성별에 맞게 */
+const gz = {};
+(zoning.zones || []).forEach((z) => { gz[z.id] = z.gender; });
+check('남성 F1/F2 존 성별', gz['f1-cw'] === '남성' && gz['f2-wk'] === '남성', gz['f1-cw'] + ' / ' + gz['f2-wk']);
+const genderBad = planCodes.filter((c) => {
+  const z = zmap[res.plan[c].zone], g = res.metrics[c].gender;
+  return z && z.gender !== '공용' && z.gender !== g;
+});
+check('배치 성별 일치(남성 상품은 남성 존)', genderBad.length === 0,
+  genderBad.length + (genderBad.length ? ': ' + genderBad.slice(0, 3).map((c) => res.metrics[c].name + '→' + res.plan[c].zone).join(' / ') : ''));
 
 /* 7) 존 용량 초과 없음 */
 const over = Object.keys(res.fill).filter((zid) => {

@@ -55,11 +55,15 @@ check('이름이 겹쳐도 다른 상품은 ALESSANDRO 아님', !rNotBrand || rN
 const rHe = m.match('코르부스 코트 [블랙]', '남성');
 check('헬리엇 에밀 컬래버는 Heliot Emil로', rHe && rHe.zone === 'f1-he', JSON.stringify(rHe));
 
-// 성별 보정 — 같은 상품명이 남성/우먼 존에 모두 있을 때
-const r3m = m.match('신세틱 레더 스퀘어 호보백 [블랙]', '맨·공용');
-const r3w = m.match('신세틱 레더 스퀘어 호보백 [블랙]', '우먼');
-check('성별로 존 압축 (남성→M1, 우먼→F1)', r3m && r3w && r3m.zone !== r3w.zone,
-  (r3m && r3m.zone) + ' / ' + (r3w && r3w.zone));
+// 성별 — 남성 F1/F2 는 남성 존(12월 조닝맵 표기 F = 층, 여성 F 아님)
+const gz = {};
+zones.forEach(z => { gz[z.id] = z.gender; });
+check('남성 F1 CITY WORKERS · F2 WASHABLE KNIT', gz['f1-cw'] === '남성' && gz['f2-wk'] === '남성',
+  gz['f1-cw'] + ' / ' + gz['f2-wk']);
+const r3m = m.match('아비스 카고 팬츠 [블랙]', '맨·공용');
+check('남성 상품은 남성 존으로', r3m && gz[r3m.zone] === '남성', r3m && r3m.zone + ' ' + gz[r3m.zone]);
+const r3w = m.match('우먼즈 플러피 플리스 집업 재킷 [블랙]', '우먼');
+check('우먼 상품은 우먼 존으로', r3w && gz[r3w.zone] === '우먼', r3w && r3w.zone + ' ' + gz[r3w.zone]);
 
 // 컬러 무시 매칭
 const r4 = m.match('우먼즈 플러피 플리스 집업 재킷 [퍼플]', '우먼');
