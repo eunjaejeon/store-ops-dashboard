@@ -211,6 +211,13 @@ waitReady().then(() => {
   check('VP 고정 카드 3개', qa('#vmVpFixed .vp-card').length === 3, qa('#vmVpFixed .vp-card').length);
   check('VP 고정 품목', qa('#vmVpFixed .vp-pin').length >= 10, qa('#vmVpFixed .vp-pin').length);
   check('계획표 전개 위치 열', /전개 위치/.test(q('#vmPlanTable').textContent) && /행잉|폴딩/.test(q('#vmPlanTable').textContent));
+  /* 조닝맵 기준 배치 — 알레산드로 아닌 상품이 ALESSANDRO 존 카드로 가지 않는다 */
+  check('계획표 조닝맵 열', /조닝맵/.test(q('#vmPlanTable').textContent));
+  const alCard = Array.from(qa('#vmZones .zone-card')).filter((c) => /ALESSANDRO/.test(c.textContent))[0];
+  check('ALESSANDRO 존에 알레산드로 외 상품 없음',
+    !alCard || !/zi-name/.test(alCard.innerHTML) || /아비스/.test(alCard.textContent),
+    alCard ? alCard.querySelector('.zone-meta').textContent : '카드 없음');
+  check('ALESSANDRO 존 전용 표시', !alCard || /전용/.test(alCard.textContent));
   check('진열 추천에 재고', /재고 [\d,]+개/.test(q('#vmDisplay').textContent));
   check('진열 추천에 도면 위치', /아일랜드|벽면 행잉|테이블|선반|카운터/.test(q('#vmDisplay').textContent));
   check('조닝 추이에 존 이름', /NEO GRUNGE/.test(q('#zoneWeeklyTable').textContent) &&

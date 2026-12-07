@@ -8,7 +8,7 @@
 <meta name="description" content="무신사스탠다드 성수이로점 주간 조닝 추이·매출 분석 대시보드와 WWS/DWS 스케줄 자동화, 차주 레이아웃 도구" />
 <link rel="preconnect" href="https://cdn.jsdelivr.net" />
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" />
-<link rel="stylesheet" href="css/styles.css?v=20261208a" />
+<link rel="stylesheet" href="css/styles.css?v=20261208b" />
 </head>
 <body>
 
@@ -182,7 +182,7 @@
         <!-- ===== 조닝별 주간 추이 ===== -->
         <section class="card" id="zoningCard">
           <header class="card-head">
-            <div><h3>조닝별 주간 매출 추이</h3><p class="cap" id="zoningCap">판매 RAW 상품명 ↔ 11월 조닝맵 상품명 매칭 기준</p></div>
+            <div><h3>조닝별 주간 매출 추이</h3><p class="cap" id="zoningCap">판매 RAW 상품명 ↔ 조닝맵 상품명 매칭 기준</p></div>
             <div class="seg" id="zoneGenderSeg">
               <button data-zg="all" class="on">전체</button>
               <button data-zg="맨즈">맨즈</button>
@@ -404,7 +404,7 @@
             <div><h3>조닝맵 기준표</h3><p class="cap">존 이름·성별·카테고리·용량 — 켜고 끄기·용량 조정이 배치에 바로 반영됩니다</p></div>
           </header>
           <div class="tbl-wrap" style="max-height:520px"><table class="data" id="vmZonesTable"></table></div>
-          <p class="cap" style="margin-top:8px">표시 이름은 조닝맵의 <b>조닝 이름 + 코드</b>(예: NEO GRUNGE (M3)) 기준입니다. VP 3개 존은 11월 고정 레이아웃으로 표시됩니다.</p>
+          <p class="cap" style="margin-top:8px">표시 이름은 조닝맵의 <b>조닝 이름 + 코드</b>(예: NEO GRUNGE (M3)) 기준입니다. VP 3개 존은 조닝맵 고정 레이아웃으로 표시됩니다.</p>
         </section>
       </section>
 
@@ -716,30 +716,30 @@
 <script src="vendor/chart.umd.min.js"></script>
 <script src="vendor/xlsx.full.min.js"></script>
 <!-- 공개 데이터 (조닝맵·도면) -->
-<script src="data/zoning-seed.js?v=20261208a"></script>
-<script src="data/floorplan-data.js?v=20261208a"></script>
+<script src="data/zoning-seed.js?v=20261208b"></script>
+<script src="data/floorplan-data.js?v=20261208b"></script>
 <!-- 잠금 해제 전에는 데모가 기본값입니다. 실데이터는 data/encrypted-bundle.json 을
      비밀번호로 풀어 js/auth-lock.js 가 넣습니다. -->
-<script src="data/demo/store-demo.js?v=20261208a"></script>
-<script src="data/demo/sales-demo.js?v=20261208a"></script>
-<script src="data/demo/vm-demo.js?v=20261208a"></script>
-<script src="data/demo/zoning-demo.js?v=20261208a"></script>
-<script src="data/demo/floorplan-demo.js?v=20261208a"></script>
-<script src="js/store-config.js?v=20261208a"></script>
-<script src="js/engine.js?v=20261208a"></script>
-<script src="js/recommend.js?v=20261208a"></script>
-<script src="js/schedule-logic.js?v=20261208a"></script>
-<script src="js/zoning.js?v=20261208a"></script>
-<script src="js/floorplan.js?v=20261208a"></script>
-<script src="js/vm.js?v=20261208a"></script>
-<script src="js/weekly.js?v=20261208a"></script>
-<script src="js/compare.js?v=20261208a"></script>
-<script src="js/dashboard.js?v=20261208a"></script>
-<script src="js/schedule-ui.js?v=20261208a"></script>
-<script src="js/vm-ui.js?v=20261208a"></script>
-<script src="js/weekly-ui.js?v=20261208a"></script>
-<script src="js/compare-ui.js?v=20261208a"></script>
-<script src="js/auth-lock.js?v=20261208a"></script>
-<script src="js/app.js?v=20261208a"></script>
+<script src="data/demo/store-demo.js?v=20261208b"></script>
+<script src="data/demo/sales-demo.js?v=20261208b"></script>
+<script src="data/demo/vm-demo.js?v=20261208b"></script>
+<script src="data/demo/zoning-demo.js?v=20261208b"></script>
+<script src="data/demo/floorplan-demo.js?v=20261208b"></script>
+<script src="js/store-config.js?v=20261208b"></script>
+<script src="js/engine.js?v=20261208b"></script>
+<script src="js/recommend.js?v=20261208b"></script>
+<script src="js/schedule-logic.js?v=20261208b"></script>
+<script src="js/zoning.js?v=20261208b"></script>
+<script src="js/floorplan.js?v=20261208b"></script>
+<script src="js/vm.js?v=20261208b"></script>
+<script src="js/weekly.js?v=20261208b"></script>
+<script src="js/compare.js?v=20261208b"></script>
+<script src="js/dashboard.js?v=20261208b"></script>
+<script src="js/schedule-ui.js?v=20261208b"></script>
+<script src="js/vm-ui.js?v=20261208b"></script>
+<script src="js/weekly-ui.js?v=20261208b"></script>
+<script src="js/compare-ui.js?v=20261208b"></script>
+<script src="js/auth-lock.js?v=20261208b"></script>
+<script src="js/app.js?v=20261208b"></script>
 </body>
 </html>

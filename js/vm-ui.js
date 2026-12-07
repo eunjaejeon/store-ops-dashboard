@@ -57,6 +57,8 @@
           s.zones = s.zones.filter(function (z) { return ids[z.id]; });
           s.plan = s.plan || {};
           Object.keys(s.plan).forEach(function (c) { if (!ids[s.plan[c].zone]) delete s.plan[c]; });
+          /* 배치 규칙이 바뀌면(조닝맵 기준 배치) 이전 규칙으로 만든 계획을 버리고 다시 만든다 */
+          if (s.planVersion !== V.PLAN_VERSION) s.plan = {};
           if (!s._items || !s._items.length) s._items = V.uploadedItems();
           if (!s.weekStart) s.weekStart = V.nextWeekStart();
           return s;
@@ -66,6 +68,7 @@
     base.weekStart = V.nextWeekStart();
     return base;
   }
+
   function save() {
     state.dataMode = MS.DATA_MODE;
     try { localStorage.setItem(storeKey(), JSON.stringify(state)); } catch (e) {}
@@ -82,6 +85,7 @@
     last = V.generate(state, a, V.allItems(data.items));
     state.plan = {};
     Object.keys(last.plan).forEach(function (k) { state.plan[k] = last.plan[k]; });
+    state.planVersion = V.PLAN_VERSION;
     state.updatedAt = new Date().toISOString().slice(0, 16).replace('T', ' ');
     save();
     if (!silent && MS.toast) MS.toast('차주 레이아웃 계획을 생성했습니다 · ' + Object.keys(state.plan).length + '개 상품');
@@ -97,6 +101,25 @@
     var m = {};
     state.zones.forEach(function (z) { m[z.id] = z; });
     return m;
+  }
+
+  /* 조닝맵 존 메타 (전용 존·브랜드 태그·상품 수) */
+  function zoningZone(id) {
+    var zm = global.SEONGSUIRO_ZONING;
+    var list = (zm && zm.zones) || [];
+    for (var i = 0; i < list.length; i++) if (list[i].id === id) return list[i];
+    return null;
+  }
+
+  /* 조닝맵 열 — 상품이 어느 조닝으로 매칭됐는지 (계획 존과 다르면 표시) */
+  function zoningCell(r) {
+    var z = r.m && r.m.zoning;
+    if (!z || !z.zone) return '<span class="sub">미매칭</span>';
+    var same = r.p.zone === z.zone;
+    var q = z.quality === 'exact' || z.quality === 'name' ? '' :
+      ' <span class="tag">' + esc(V.qualityLabel(z.quality)) + '</span>';
+    return '<div style="font-size:12px">' + esc(z.label) + q + '</div>' +
+      (same ? '' : '<div class="sub"><span class="tag amber">계획 ' + esc((r.z && (r.z.label || r.z.name)) || r.p.zone) + '</span></div>');
   }
 
   function planRows() {
@@ -270,7 +293,7 @@
       { label: '배치 상품', value: count + '<small>개</small>', foot: '존 용량 ' + filled + '/' + cap, dark: true },
       { label: 'HERO / SUB', value: tiers['HERO'] + ' / ' + tiers['HERO SUB'], foot: 'B200 등급 기준' },
       { label: '핵심 / RANK', value: tiers['핵심'] + ' / ' + tiers['RANK'], foot: 'ORDER ' + tiers['ORDER'] + '개' },
-      { label: 'VP 고정', value: vpFixed + '<small>개</small>', foot: '11월 조닝맵 · 추천 제외' },
+      { label: 'VP 고정', value: vpFixed + '<small>개</small>', foot: '조닝맵 고정 · 추천 제외' },
       { label: '신상·입고 배치', value: newIn + '<small>개</small>', foot: '당주 입고분' },
       { label: '재고 리스크', value: risk + '<small>개</small>', foot: '2주 미만 ' + risk + ' · 재고 미입력 ' + noStock }
     ];
@@ -300,10 +323,16 @@
       });
       var head = '<div class="zone-head"><div>' + (z.code ? '<span class="zone-code">' + esc(z.code) + '</span> ' : '') +
         '<b>' + esc(z.label || z.name) + '</b>' + (z.fixed ? ' <span class="tag dark">VP 고정</span>' : '') +
+        ((zoningZone(z.id) || {}).exclusive ? ' <span class="tag">전용</span>' : '') +
         '</div><span class="zone-meta">' + esc(z.gender) + ' · ' + codes.length + '/' + z.cap +
-        (stockN ? ' · 재고 ' + MS.num(stockSum) + '개' : ' · 재고 미입력') + '</span></div>';
+        (stockN ? ' · 재고 ' + MS.num(stockSum) + '개' : (codes.length ? ' · 재고 미입력' : '')) + '</span></div>';
       var list = '<div class="zone-list">';
-      if (!codes.length) list += '<div class="zone-empty">배치 없음</div>';
+      if (!codes.length) {
+        var zz = zoningZone(z.id);
+        list += '<div class="zone-empty">' + (zz && zz.exclusive
+          ? '조닝맵 전용 존(' + esc(zz.brandTag || '브랜드') + ') — 이번 계획에 해당 상품 없음 · 조닝맵 ' + MS.num((zz.products || []).length) + '종'
+          : '배치 없음') + '</div>';
+      }
       codes.forEach(function (code) {
         var p = state.plan[code], m = last.metrics[code];
         if (!m) return;
@@ -380,7 +409,7 @@
   function renderPlanTable() {
     var t = $('vmPlanTable');
     var rows = planRows();
-    var head = '<thead><tr><th style="width:34px">#</th><th>존</th><th>등급</th><th>품번</th><th>품명</th>' +
+    var head = '<thead><tr><th style="width:34px">#</th><th>존</th><th>조닝맵</th><th>등급</th><th>품번</th><th>품명</th>' +
       '<th>성별</th><th class="num">4주</th><th class="num">재고</th><th class="num">입고</th><th>전개 위치(도면)</th><th>근거</th><th></th></tr></thead>';
     var body = '<tbody>';
     rows.forEach(function (r, i) {
@@ -395,6 +424,7 @@
       body += '<tr data-code="' + esc(r.code) + '">' +
         '<td class="sub">' + (i + 1) + (r.p.vpFixed ? ' <span class="tag dark">고정</span>' : '') + '</td>' +
         '<td><select data-f="zone" class="mini-select">' + zoneOpts + '</select></td>' +
+        '<td style="max-width:190px">' + zoningCell(r) + '</td>' +
         '<td><select data-f="tier" class="mini-select">' + tierOpts + '</select></td>' +
         '<td class="sub">' + esc(r.code) + '</td>' +
         '<td><div class="nm">' + esc(m.name) + '</div><div class="sub">' + esc(m.item || '') + ' · ' + esc(m.season || '') + '</div></td>' +
@@ -408,7 +438,7 @@
     });
     body += '</tbody>';
     t.innerHTML = head + body;
-    if (!rows.length) t.innerHTML = head + '<tbody><tr><td colspan="12" class="empty">계획이 비어 있습니다. 상단의 ‘계획 생성’을 눌러 주세요.</td></tr></tbody>';
+    if (!rows.length) t.innerHTML = head + '<tbody><tr><td colspan="13" class="empty">계획이 비어 있습니다. 상단의 ‘계획 생성’을 눌러 주세요.</td></tr></tbody>';
 
     t.querySelectorAll('tr[data-code]').forEach(function (tr) {
       var code = tr.dataset.code;

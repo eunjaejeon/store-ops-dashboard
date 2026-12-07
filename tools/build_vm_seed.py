@@ -136,7 +136,7 @@ zones = [{'id': z[0], 'name': z[1], 'gender': z[2], 'cats': z[3], 'cap': z[4],
 
 payload = {
     'meta': {
-        'zoningSource': '11월 인스토어 플랜_조닝맵(공유용)',
+        'zoningSource': '12월 인스토어 플랜_조닝맵(공유용)',
         'tierSource': '● 상품컨트롤_12월 B200 (남성·여성·언더·제품 시트: HERO/HERO SUB/핵심/RANK)',
         'stockSource': '성수이로 신상 전개 체크 · 시트4 (성수이로 열)',
         'inboundSource': '성수_입고정보_1202.xlsx (성수 매장발주)',

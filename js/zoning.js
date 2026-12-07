@@ -1,9 +1,9 @@
 /* =====================================================================
-   조닝 매칭 — 판매 RAW 상품명 ↔ 11월 조닝맵 상품 목록
+   조닝 매칭 — 판매 RAW 상품명 ↔ 조닝맵(월별) 상품 목록
    · 존 표시 이름: 'NEO GRUNGE (M3)', 'CITY LEISURE (VP)'
    · 매칭 단계: 상품명+컬러 완전 일치 → 상품명 일치 → 성별로 후보 압축
                → 부분 포함 → 유사도(바이그램)
-   · VP 존은 11월 고정 레이아웃(fixed)으로 표시한다.
+   · VP 존은 조닝맵 고정 레이아웃(fixed)으로 표시한다.
    DOM 을 쓰지 않아 Node 테스트에서 그대로 돌릴 수 있다.
    ===================================================================== */
 (function (global) {
@@ -153,6 +153,20 @@
       return null; // 모호 — 집계에서 제외
     }
 
+    /* 브랜드·컬래버 전용 존(예: ALESSANDRO · Heliot Emil)은 부분·유사 매칭으로 들어가지 못한다.
+       '아비스 후디드 다운 재킷'의 일부만 겹치는 다른 상품이 알렉산드로 조닝으로 가는 것을 막는다.
+       상품명이 통째로 같은 경우(일치·상품명)는 같은 상품이므로 허용한다. */
+    function brandOk(zone, tags) {
+      if (!zone || !zone.exclusive) return true;
+      var tag = zone.brandTag || '';
+      if (!tag) return false;
+      for (var i = 0; i < (tags || []).length; i++) {
+        var t = tags[i];
+        if (t && (t.indexOf(tag) >= 0 || tag.indexOf(t) >= 0)) return true;
+      }
+      return false;
+    }
+
     function match(raw, gender) {
       var key = String(raw == null ? '' : raw) + '|' + (gender || '');
       if (cache[key] !== undefined) return cache[key];
@@ -180,6 +194,7 @@
           if (nameK.indexOf(p.k) >= 0 || p.k.indexOf(nameK) >= 0) {
             var zz = byId[p.z];
             if (!genderOk(zz, gender)) continue;
+            if (!brandOk(zz, sp.tags)) continue;
             var prev = cand[p.z];
             var sc = Math.min(nameK.length, p.k.length) / Math.max(nameK.length, p.k.length);
             if (!prev || sc > prev.score) cand[p.z] = { score: sc, raw: p.raw };
@@ -213,6 +228,7 @@
           if (d < 0.86) continue;
           var z2 = byId[q.z];
           if (!genderOk(z2, gender)) continue;
+          if (!brandOk(z2, sp.tags)) continue;
           if (d > bestScore) { best = {}; best[q.z] = d; bestScore = d; }
           else if (d === bestScore) best[q.z] = d;
         }

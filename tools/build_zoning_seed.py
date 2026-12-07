@@ -24,11 +24,37 @@ def nfc(s):
     return unicodedata.normalize('NFC', s)
 
 
-def find_pdf():
+def argv_value(flag, default=''):
+    args = sys.argv[1:]
+    for i, a in enumerate(args):
+        if a == flag and i + 1 < len(args):
+            return args[i + 1]
+        if a.startswith(flag + '='):
+            return a.split('=', 1)[1]
+    return default
+
+
+def month_of_args():
+    """--month 11|12 (기본 11). 자료 파일 이름의 '11월/12월' 과 맞춘다."""
+    m = argv_value('--month', '')
+    if m:
+        return m.strip()[-2:].zfill(2)
+    for a in sys.argv[1:]:
+        if a.lower().endswith('.pdf'):
+            n = nfc(os.path.basename(a))
+            hit = re.search(r'(\d{1,2})\s*월', n)
+            if hit:
+                return hit.group(1).zfill(2)
+    return '11'
+
+
+def find_pdf(month='11'):
     for arg in sys.argv[1:]:
         if arg.lower().endswith('.pdf') and os.path.exists(arg):
             return arg
     # 파일명이 NFD(자모 분리)로 저장된 경우가 있어 디렉터리를 직접 훑는다.
+    # 12월은 '조닝맵' 파일이 따로 없어 '인스토어 플랜' 전체본에서 조닝맵 구간을 읽는다.
+    keys = ('조닝맵',) if month == '11' else ('인스토어 플랜', '조닝맵')
     for base in ('attachments', 'work', 'downloads'):
         if not os.path.isdir(base):
             continue
@@ -36,10 +62,18 @@ def find_pdf():
             d = os.path.join(base, day)
             if not os.path.isdir(d):
                 continue
+            cands = []
             for fn in os.listdir(d):
                 name = nfc(fn)
-                if name.lower().endswith('.pdf') and '조닝맵' in name:
-                    return os.path.join(d, fn)
+                if not name.lower().endswith('.pdf'):
+                    continue
+                if not any(k in name for k in keys):
+                    continue
+                if month != '11' and (month + '월') not in name:
+                    continue
+                cands.append(os.path.join(d, fn))
+            if cands:
+                return sorted(cands)[0]
     return ''
 
 
@@ -54,7 +88,7 @@ ZONE_META = {
     'm2-ww1':   ('M2', 'WORK WEAR 1', '남성', 'base', ['아우터', '셔츠·블라우스', '팬츠', '데님'], 12, '워크웨어'),
     'm2-ww2':   ('M2', 'WORK WEAR 2', '남성', 'base', ['아우터', '스웻·후드', '니트·가디건'], 10, ''),
     'm3-ng':    ('M3', 'NEO GRUNGE', '남성', 'focus', ['아우터', '스웻·후드', '데님'], 8, ''),
-    'm4-den':   ('M4', 'ESSENTIAL DENIM', '남성', 'base', ['데님', '팬츠'], 8, ''),
+    'm4-den':   ('M4', 'ESSENTIAL DENIM', '남성', 'base', ['데님', '팬츠'], 8, '12월 조닝맵: ESSENTIAL DENIM (& LEATHER JACKETS)'),
     'm5-nb':    ('M5', 'NEW BASIC', '남성', 'base', ['니트·가디건', '티셔츠', '이너웨어'], 10, ''),
     'f1-he':    ('F1', 'Heliot Emil', '남성', 'focus', ['아우터', '니트·가디건', '팬츠'], 6, '컬래버'),
     'f1-plus':  ('F1', 'PLUS LINE', '우먼', 'base', ['아우터', '니트·가디건', '팬츠'], 8, '플러스 사이즈'),
@@ -243,6 +277,30 @@ def extract_doc_text(path):
     return zones
 
 
+def exclusive_flag(uniq):
+    """브랜드·컬래버 전용 존 판별.
+
+    존의 모든 상품이 같은 태그(예: [알레산드로 푼제티], [엘리엇 에밀 컬래버])를 달고 있으면
+    그 존은 그 브랜드 상품만 진열하는 자리다. 이런 존에 카테고리만 보고 다른 상품을
+    배치하면 '알렉산드로 아닌 상품이 알렉산드로 조닝으로' 들어가는 오매칭이 된다.
+    """
+    if not uniq:
+        return False
+    names = set(it['name'] for it in uniq)
+    if len(names) > 20:          # 상품 종류가 많은 일반 존
+        return False
+    tag = None
+    for it in uniq:
+        tags = [t for t in it.get('tags', []) if t]
+        if not tags:
+            return False
+        if tag is None:
+            tag = tags[0]
+        elif tag not in tags:
+            return False
+    return bool(tag)
+
+
 def build_zones(raw):
     out = []
     for zid in ZONE_ORDER:
@@ -267,6 +325,8 @@ def build_zones(raw):
             'id': zid, 'code': code, 'name': name, 'label': label,
             'gender': gender, 'kind': kind, 'cats': cats, 'cap': cap, 'note': note,
             'fixed': kind == 'vp',
+            'exclusive': exclusive_flag(uniq),
+            'brandTag': (uniq[0]['tags'][0] if exclusive_flag(uniq) else ''),
             'pages': sorted(raw[zid]['pages']),
             'itemCount': len(uniq), 'products': products,
             'items': uniq,
@@ -331,7 +391,8 @@ def build_demo(zones):
 
 
 def main():
-    pdf = find_pdf()
+    month = month_of_args()
+    pdf = find_pdf(month)
     if pdf:
         raw = extract_pdf(pdf)
         source = os.path.basename(nfc(pdf))
@@ -341,34 +402,45 @@ def main():
         source = doc
     zones = build_zones(raw)
     total_items = sum(z['itemCount'] for z in zones)
+    source_label = ('12월 인스토어 플랜_조닝맵(공유용) · 85p PDF' if month != '11'
+                    else '11월 인스토어 플랜_조닝맵(공유용) · 66p PDF')
     payload = {
         'meta': {
-            'source': '11월 인스토어 플랜_조닝맵(공유용) · 66p PDF',
+            'source': source_label,
+            'sourceFile': source,
+            'month': month,
             'generatedAt': datetime.datetime.now().strftime('%Y-%m-%d %H:%M'),
             'zoneCount': len(zones),
             'itemCount': total_items,
             'fixedZones': [z['id'] for z in zones if z['fixed']],
+            'exclusiveZones': [z['id'] for z in zones if z['exclusive']],
         },
         'zones': zones,
     }
     body = json.dumps(payload, ensure_ascii=False, separators=(',', ':'))
+    month_txt = ('12월' if month != '11' else '11월')
     open('seongsuiro-system/data/zoning-seed.js', 'w', encoding='utf-8').write(
-        '/* 조닝맵 시드 — 성수이로점 11월 조닝맵 존별 상품 목록 (build_zoning_seed.py로 생성). 공개 배포용. */\n'
+        '/* 조닝맵 시드 — 성수이로점 ' + month_txt + ' 조닝맵 존별 상품 목록 (build_zoning_seed.py로 생성). 공개 배포용. */\n'
         'window.SEONGSUIRO_ZONING = window.SEONGSUIRO_ZONING || ' + body + ';\n')
     print('zones', len(zones), 'items', total_items, 'products', sum(len(z['products']) for z in zones),
           'bytes', len(body.encode()), 'source', source)
     for z in zones:
-        print('  %-10s %-34s %3d개 상품 / %3d 컬러  p.%s' %
-              (z['id'], z['label'], len(z['products']), z['itemCount'], z['pages']))
+        print('  %-10s %-34s %3d개 상품 / %3d 컬러  p.%s%s' %
+              (z['id'], z['label'], len(z['products']), z['itemCount'], z['pages'],
+               '  [전용:' + z['brandTag'] + ']' if z['exclusive'] else ''))
 
     demo = build_demo(zones)
     body2 = json.dumps({'meta': {'source': '데모 조닝맵 (가상)', 'zoneCount': len(demo),
                                  'itemCount': sum(z['itemCount'] for z in demo), 'fixedZones': []},
                         'zones': demo}, ensure_ascii=False, separators=(',', ':'))
-    open('seongsuiro-system/data/demo/zoning-demo.js', 'w', encoding='utf-8').write(
-        '/* 데모 조닝맵 — 실데이터가 없을 때만 사용됩니다. */\n'
-        'window.SEONGSUIRO_ZONING = window.SEONGSUIRO_ZONING || ' + body2 + ';\n')
-    print('demo zones', len(demo), 'bytes', len(body2.encode()))
+    # 데모 조닝은 월별 실데이터와 무관하게 데모 판매·VM 데이터에서만 만든다.
+    # weekly-ui·compare-ui 가 SEONGSUIRO_ZONING_DEMO 를 직접 읽으므로 별칭도 남긴다.
+    if argv_value('--demo', '1') != '0':
+        open('seongsuiro-system/data/demo/zoning-demo.js', 'w', encoding='utf-8').write(
+            '/* 데모 조닝맵 — 실데이터가 없을 때만 사용됩니다. */\n'
+            'window.SEONGSUIRO_ZONING_DEMO = window.SEONGSUIRO_ZONING_DEMO || ' + body2 + ';\n'
+            'window.SEONGSUIRO_ZONING = window.SEONGSUIRO_ZONING || window.SEONGSUIRO_ZONING_DEMO;\n')
+        print('demo zones', len(demo), 'bytes', len(body2.encode()))
 
 
 if __name__ == '__main__':

@@ -154,7 +154,8 @@ check('조닝 기여도 절대값 합 = 100%', Math.abs(d.zones.reduce((s, z) =>
 check('조닝 상품에 등락률 포함', zm[topKey].up.filter(x => !x.isNew).every(x => Math.abs(x.rate - x.deltaRev / x.revPrev) < 1e-9));
 
 /* ---------- 3. 원인 추정 요약 ---------- */
-const summary = d.summary.map(s => s.text).join('\n');
+/* 요약은 HTML 이스케이프된 조닝명을 담는다 (& → &amp;) */
+const summary = d.summary.map(s => s.text).join('\n').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>');
 check('요약: 해당 주·전주', summary.indexOf('11/23주') >= 0 && summary.indexOf('11/16주') >= 0);
 check('요약: 전체 증감액·증감률', /[+−][\d,]+만원\([+\-−]?\d+\.\d%\)/.test(summary));
 check('요약: 맨즈·우먼즈', /맨즈/.test(summary) && /우먼즈/.test(summary));

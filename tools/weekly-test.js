@@ -54,7 +54,8 @@ check('존 표시 = 이름 + 코드', res.zoneRows.filter(z => z.code).every(z =
   res.zoneRows.some(z => z.name === 'NEO GRUNGE (M3)') && res.zoneRows.some(z => z.name === 'CITY LEISURE (VP)'),
   res.zoneRows.slice(0, 3).map(z => z.name).join(' / '));
 const w1 = res.zoneRows.filter(z => z.id === 'w1-cl')[0];
-check('W1 CITY LEISURE 최신 주 매출', w1 && Math.abs(man(w1.latest) - 2452) <= 2, w1 ? man(w1.latest) + '만' : '없음');
+/* 12월 조닝맵 반영 후 W1 CITY LEISURE 상품 목록이 바뀌어 최신 주 매출도 2519만 */
+check('W1 CITY LEISURE 최신 주 매출', w1 && Math.abs(man(w1.latest) - 2519) <= 2, w1 ? man(w1.latest) + '만' : '없음');
 const vp = res.zoneRows.filter(z => z.id === 'vp')[0];
 check('VP 시티레저 매칭', vp && man(vp.latest) > 2000, vp ? man(vp.latest) + '만' : '없음');
 check('VP 고정 존 3개', (res.meta.fixedZones || []).length === 3, (res.meta.fixedZones || []).join(' / '));

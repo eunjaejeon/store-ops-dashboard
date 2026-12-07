@@ -12,6 +12,38 @@
   V.TIERS = ['HERO', 'HERO SUB', '핵심', 'RANK', 'ORDER'];
   V.tierRank = function (t) { return TIER_RANK[t] == null ? 5 : TIER_RANK[t]; };
 
+  /* 계획 저장 형식 — 값이 바뀌면 저장된(이전 규칙으로 만든) 계획을 다시 만든다 */
+  V.PLAN_VERSION = 2;
+
+  /* ---------------- 조닝맵(월별) 판정 ----------------
+     차주 레이아웃 계획의 존은 '카테고리'가 아니라 조닝맵 상품 목록으로 정한다.
+     (카테고리만 보면 알레산드로·헬리엇 에밀 같은 브랜드 전용 존에 다른 상품이 들어간다) */
+  var _zm = null;
+  V.zoningMatcher = function () {
+    var zoning = global.SEONGSUIRO_ZONING;
+    if (!zoning || !MS.Zoning) return null;
+    if (_zm && _zm.src === zoning) return _zm;
+    var byId = {};
+    (zoning.zones || []).forEach(function (z) { byId[z.id] = z; });
+    _zm = { src: zoning, matcher: MS.Zoning.buildMatcher(zoning), byId: byId };
+    return _zm;
+  };
+  var QUALITY = { exact: '일치', name: '상품명', gender: '상품명·성별', partial: '부분', fuzzy: '유사' };
+  V.qualityLabel = function (q) { return QUALITY[q] || q || ''; };
+  /* 상품명 → { zone, quality, label, exclusive, brandTag } / 없으면 null */
+  V.zoningOf = function (name, gender) {
+    var zm = V.zoningMatcher();
+    if (!zm || !name) return null;
+    var r = zm.matcher.match(name, gender || '');
+    if (!r) return null;
+    var z = zm.byId[r.zone];
+    return {
+      zone: r.zone, quality: r.quality || 'name',
+      label: (z && (z.label || z.name)) || r.label || r.zone,
+      exclusive: !!(z && z.exclusive), brandTag: (z && z.brandTag) || ''
+    };
+  };
+
   /* 재고 적합도 — 표시 우선순위에 반영 (-1 ~ +1). 재고 미입력은 0 */
   V.stockFit = function (m) {
     if (!m || m.stock == null) return 0;
@@ -41,7 +73,7 @@
       { id: 'tier-first', text: 'B200 등급 우선 배치: HERO → HERO SUB → 핵심 → RANK → ORDER', on: true, value: 0 },
       { id: 'stock-risk', text: '재고 2주 미만 + 판매 상위 상품은 전면 유지(회전·결품 방지)', on: true, value: 2 },
       { id: 'stock-over', text: '재고 8주 이상 상품은 후면·하단으로 내리고 교체 후보로 표시', on: true, value: 8 },
-      { id: 'vp-fixed', text: 'VP는 11월 조닝맵 고정 레이아웃을 유지하고 추천 배치에서 제외', on: true, value: 0 },
+      { id: 'vp-fixed', text: 'VP는 조닝맵 고정 레이아웃을 유지하고 추천 배치에서 제외', on: true, value: 0 },
       { id: 'new-front', text: '당주 입고(신상)는 VP·포커스 존에 우선 배치', on: true, value: 0 },
       { id: 'slow-back', text: '4주 판매 3개 이하 상품은 후면·오더로 내림', on: true, value: 3 },
       { id: 'copurchase', text: '동반구매 상위 조합은 인접 존에 붙여 레이어드 제안', on: true, value: 0 },
@@ -161,6 +193,7 @@
         gender: genderKey(it.gender || s.gender), genderRaw: it.gender || '',
         item: it.item || '', season: it.season || '', price: it.price || 0,
         tier: tier, storeType: it.storeType || '',
+        zoning: V.zoningOf(it.name || s.name, genderKey(it.gender || s.gender)),
         qty: s.qty, revenue: s.revenue, receipts: s.receipts,
         stock: it.stock != null ? it.stock : null, s2w: s2w, cover: cover, stockFit: fit,
         inQty: it.inQty || 0, inDate: it.inDate || '',
@@ -187,7 +220,7 @@
     return map;
   }
 
-  /* VP 고정 레이아웃 — 11월 조닝맵의 VP 상품을 VP 존에 고정한다.
+  /* VP 고정 레이아웃 — 조닝맵의 VP 상품을 VP 존에 고정한다.
      returns { pinned:{code:planRow}, blocked:{code:1}, matched:{zoneId:n}, over:n, zones:[id] } */
   V.vpLayout = function (state, metrics) {
     var zoning = global.SEONGSUIRO_ZONING;
@@ -241,6 +274,7 @@
   /* 계획 생성 — 중요도 순으로 한 번에 배치 (존 점수 = 적합도 - 채움률) */
   V.generate = function (state, a, vmItems) {
     var metrics = V.buildMetrics(a, vmItems);
+    var zoningData = global.SEONGSUIRO_ZONING;
     var rules = {};
     state.rules.forEach(function (r) { rules[r.id] = r; });
     var zones = state.zones.filter(function (z) { return z.on !== false; });
@@ -255,9 +289,36 @@
     var fill = {};
     zones.forEach(function (z) { fill[z.id] = 0; });
 
+    var zOn = {};
+    zones.forEach(function (z) { zOn[z.id] = z; });
+
+    /* 존 성격(전용 존 등)은 조닝맵에서 온다 — VM 존 데이터에는 없다 */
+    var zmeta = {};
+    ((zoningData && zoningData.zones) || []).forEach(function (z) { zmeta[z.id] = z; });
+    function exclusiveZone(z) { return !!(z && zmeta[z.id] && zmeta[z.id].exclusive); }
+
+    /* 조닝맵 상품명으로 정해진 존 — 나중에 올 그 존 상품의 자리를 비워 둔다 */
+    var reserve = {};
+    metrics.forEach(function (m) {
+      if (m.zoning && m.zoning.zone && zOn[m.zoning.zone]) {
+        reserve[m.zoning.zone] = (reserve[m.zoning.zone] || 0) + 1;
+      }
+    });
+
+    function capacity(z) { return z.kind === 'vp' ? Math.min(z.cap, maxVp) : z.cap; }
+    function genderOk(z, item) { return z.gender === '공용' || z.gender === item.gender; }
+    function hasRoom(z, item) {
+      if (z.on === false || z.fixed) return false;
+      if (fill[z.id] >= capacity(z)) return false;
+      return genderOk(z, item);
+    }
+    /* 조닝맵 일치 — 카테고리가 달라도 조닝맵이 그 존이라고 하면 그 존으로 */
+    function fitsInMap(item, z) { return hasRoom(z, item); }
+    /* 조닝맵에 없는 상품 — 카테고리 기준. 브랜드·컬래버 전용 존과 조닝맵 상품의 자리는 비워 둔다 */
     function fits(item, z) {
-      if (fill[z.id] >= (z.kind === 'vp' ? Math.min(z.cap, maxVp) : z.cap)) return false;
-      if (z.gender !== '공용' && z.gender !== item.gender) return false;
+      if (!hasRoom(z, item)) return false;
+      if (exclusiveZone(z)) return false;
+      if (fill[z.id] + (reserve[z.id] || 0) >= capacity(z)) return false;
       return z.cats.indexOf(item.category) >= 0;
     }
 
@@ -283,22 +344,43 @@
 
     var plan = {};
     var vp = { pinned: {}, blocked: {}, over: 0, zones: [] };
-    var vpRule = rules['vp-fixed'];
-    if (!vpRule || vpRule.on) vp = V.vpLayout(state, metrics);
+    var vpFixedRule = rules['vp-fixed'];
+    if (!vpFixedRule || vpFixedRule.on) vp = V.vpLayout(state, metrics);
     Object.keys(vp.pinned).forEach(function (c) { plan[c] = vp.pinned[c]; });
 
     metrics.forEach(function (it) {
+      var zres = it.zoning;
+      if (zres && zres.zone && reserve[zres.zone]) reserve[zres.zone]--;
       if (plan[it.code] || vp.blocked[it.code]) return;   // VP 고정(또는 고정 목록 초과)
       if (slow && it.qty <= slow) return;       // 판매 부진은 제외(오더/후면)
-      var best = null, bestScore = -1e9, bestIdx = -1;
+
+      /* 1) 조닝맵 상품 목록에 있는 상품은 그 존으로 */
+      if (zres && zres.zone) {
+        var zc = zOn[zres.zone];
+        if (zc && fitsInMap(it, zc)) {
+          plan[it.code] = {
+            zone: zc.id, tier: it.tier, pinned: false, rank: fill[zc.id] + 1,
+            zoning: zres
+          };
+          fill[zc.id]++;
+          return;
+        }
+        /* 브랜드·컬래버 전용 존이 꽉 찼으면 다른 존으로 돌리지 않는다 */
+        if (zc && exclusiveZone(zc) && genderOk(zc, it)) return;
+      }
+
+      /* 2) 조닝맵에 없거나 그 존이 꽉 찼으면 — 카테고리 기준 (전용 존 제외) */
+      var best = null, bestScore = -1e9;
       zones.forEach(function (z, zi) {
-        if (z.fixed) return;                    // VP 는 11월 고정 레이아웃
         if (!fits(it, z)) return;
         var sc = zoneScore(it, z, zi);
-        if (sc > bestScore) { bestScore = sc; best = z; bestIdx = zi; }
+        if (sc > bestScore) { bestScore = sc; best = z; }
       });
       if (!best) return;
-      plan[it.code] = { zone: best.id, tier: it.tier, pinned: false, rank: fill[best.id] + 1 };
+      plan[it.code] = {
+        zone: best.id, tier: it.tier, pinned: false, rank: fill[best.id] + 1,
+        zoning: zres || null, zoningElsewhere: zres ? zres.zone : null
+      };
       fill[best.id]++;
     });
 
@@ -311,6 +393,9 @@
   V.reasons = function (m, zone, state) {
     var out = [];
     if (m.tier && m.tier !== 'ORDER') out.push('B200 ' + m.tier);
+    if (m.zoning && m.zoning.zone && zone && zone.id && zone.id !== m.zoning.zone) {
+      out.push('조닝맵 ' + m.zoning.label + ' → 자리 부족');
+    }
     if (m.stock != null && m.stock <= 0) out.push('결품 — 입고·실사 확인');
     else if (m.cover != null && m.cover < 2) out.push('회전 우선');
     else if (m.cover != null && m.cover >= 8) out.push('교체 후보');
@@ -331,7 +416,7 @@
   V.toMatrix = function (state, plan, metrics, withReason) {
     var zmap = {};
     state.zones.forEach(function (z) { zmap[z.id] = z; });
-    var rows = [['존', '등급', '순위', '품번', '품명', '성별', '아이템', '4주판매', '재고', '입고', '전개 위치(도면)', '근거']];
+    var rows = [['존', '조닝맵', '등급', '순위', '품번', '품명', '성별', '아이템', '4주판매', '재고', '입고', '전개 위치(도면)', '근거']];
     var codes = Object.keys(plan).sort(function (x, y) {
       var zx = zmap[plan[x].zone], zy = zmap[plan[y].zone];
       var ix = state.zones.findIndex(function (z) { return z.id === plan[x].zone; });
@@ -344,7 +429,7 @@
       var z = zmap[p.zone] || { name: p.zone };
       var zlabel = MS.Zoning ? MS.Zoning.label(z) : z.name;
       rows.push([
-        zlabel, p.tier || m.tier || '', p.rank || '', code, m.name || '',
+        zlabel, (m.zoning && m.zoning.label) || '미매칭', p.tier || m.tier || '', p.rank || '', code, m.name || '',
         m.gender || '', m.item || '', m.qty || 0, m.stock != null ? m.stock : '',
         m.inQty || 0, MS.Floorplan ? V.placeOf(m, p.zone) : '',
         withReason ? (V.reasons(m, z, state) || []).join(' · ') : ''

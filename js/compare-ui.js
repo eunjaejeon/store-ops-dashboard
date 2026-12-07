@@ -156,7 +156,7 @@
       breakdownTable(cmp, cmp.cats, '카테고리') + '</div>' +
       '<div class="cmp-zone-card">' +
       '<div class="cmp-zone-head">' +
-      '<h4 class="cap strong">조닝별 매출 비교 <span class="cap cmp-zone-src">11월 조닝맵 상품명 매칭 기준</span></h4>' +
+      '<h4 class="cap strong">조닝별 매출 비교 <span class="cap cmp-zone-src">조닝맵 상품명 매칭 기준</span></h4>' +
       zoneSeg(view) +
       '</div>' +
       '<div class="cmp-zone-body">' + zoneViewBody(cmp, view) + '</div>' +

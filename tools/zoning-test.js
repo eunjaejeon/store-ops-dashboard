@@ -22,9 +22,9 @@ const items = zones.reduce((s, z) => s + z.itemCount, 0);
 const products = zones.reduce((s, z) => s + (z.products || []).length, 0);
 
 check('존 25개', zones.length === 25, zones.length);
-check('상품 목록 2,000건 이상', items >= 2000, items);
+check('상품 목록 1,800건 이상 (12월 조닝맵)', items >= 1800, items);
 check('고유 상품명 600개 이상', products >= 600, products);
-check('66p PDF 추출', /66|조닝맵/.test(zoning.meta.source) && zones.every(z => z.pages), zoning.meta.source.slice(0, 48));
+check('12월 조닝맵 PDF 추출', /12월|85p/.test(zoning.meta.source) && zones.every(z => z.pages), zoning.meta.source.slice(0, 48));
 
 // 존 표시
 const labels = zones.map(z => z.label);
@@ -44,8 +44,16 @@ const m = Z.buildMatcher(zoning);
 const r1 = m.match('[시티 레저] 후디드 라이트 다운 재킷 [스톤 화이트]', '남성');
 check('상품명+컬러 완전 일치 → VP', r1 && r1.zone === 'vp' && r1.quality === 'exact', JSON.stringify(r1));
 
-const r2 = m.match('피그먼트 오버사이즈 데님 트러커 재킷 [카키]', '남성');
+const r2 = m.match('시어 립스탑 다운 숏 패딩 재킷 [블랙]', '남성');
 check('M3 NEO GRUNGE 매칭', r2 && r2.zone === 'm3-ng', JSON.stringify(r2));
+
+// 브랜드·컬래버 전용 존 — 이름이 일부만 겹치는 다른 상품은 들어가지 않는다
+const rBrand = m.match('아비스 후디드 다운 재킷 [블랙]', '남성');
+check('알레산드로 상품은 ALESSANDRO로', rBrand && rBrand.zone === 'm1-al', JSON.stringify(rBrand));
+const rNotBrand = m.match('시어 후디드 다운 재킷 [블랙]', '남성');
+check('이름이 겹쳐도 다른 상품은 ALESSANDRO 아님', !rNotBrand || rNotBrand.zone !== 'm1-al', JSON.stringify(rNotBrand));
+const rHe = m.match('코르부스 코트 [블랙]', '남성');
+check('헬리엇 에밀 컬래버는 Heliot Emil로', rHe && rHe.zone === 'f1-he', JSON.stringify(rHe));
 
 // 성별 보정 — 같은 상품명이 남성/우먼 존에 모두 있을 때
 const r3m = m.match('신세틱 레더 스퀘어 호보백 [블랙]', '맨·공용');
