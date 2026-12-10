@@ -149,6 +149,56 @@ ok('XLSX 업로드 경로', xp && xp.name === '1207' && xp.parsed.staff.length =
   xp && xp.name + ' / ' + (xp && xp.parsed.staff.length) + '명');
 ok('XLSX 매출목표', xp && xp.parsed.targets['2026-12-12'] === 45000000, xp && xp.parsed.targets['2026-12-12']);
 
+/* ================= 1-b. 요일 칸 잔여값 · 미들 6시간 ================= */
+console.log('— 요일 칸이 지난 주 잔여값인 시트 (1214 탭 형태)');
+const tplM6 = S.tpl('middle6');
+ok('미들 6시간 템플릿', !!tplM6 && tplM6.start === '11:00' && tplM6.end === '18:00' && S.hours('middle6') === 6,
+  tplM6 && [tplM6.start, tplM6.end, S.hours('middle6')].join(' / '));
+ok('11:00 + 6시간 → middle6', S.parseShiftCell('11:00', { hours: 6 }) === 'middle6', S.parseShiftCell('11:00', { hours: 6 }));
+ok('11:00 + 8시간 → middle', S.parseShiftCell('11:00', { hours: 8 }) === 'middle', S.parseShiftCell('11:00', { hours: 8 }));
+ok('middle6는 미들 계열로 집계', S.kindOf('middle6') === 'middle', S.kindOf('middle6'));
+
+/* 상세 블록은 확정 근무, 요일 칸은 지난 주 그대로 남은 경우 — 상세를 따른다 */
+const STALE = makeSheet('12월 14일 주 WWS', [
+  {
+    name: '김하늘', role: 'PT30', empNo: 'DEMO021',
+    days: ['13:30', 'OFF', '07:30', '07:30', '11:00', 'OFF', 'OFF'],   // 지난 주 잔여값
+    detail: [
+      { s: '07:30', e: '14:30', br: '01:00', kind: '고정', h: '06:00' },
+      { s: '07:30', e: '14:30', br: '01:00', kind: '고정', h: '06:00' },
+      { s: 'OFF', kind: '요청' }, { s: 'OFF', kind: '요청' },
+      { s: 'OFF', kind: '요청' }, { s: 'OFF', kind: '요청' }, null
+    ]
+  },
+  {
+    name: '이도윤', role: 'FT', empNo: 'DEMO022',
+    days: ['07:30', 'OFF', 'OFF', '13:30', 'OFF', 'OFF', '07:30'],
+    detail: [
+      { s: '07:30', e: '17:00', br: '01:30', h: '08:00' }, null, null,
+      { s: '13:30', e: '23:00', br: '01:30', h: '08:00' }, null, null, null
+    ]
+  },
+  {
+    name: '문채원', role: 'PT30', empNo: 'DEMO023',
+    days: ['OFF', '11:00', 'OFF', 'OFF', 'OFF', 'OFF', 'OFF'],
+    detail: [null, { s: '11:00', e: '18:00', br: '01:00', h: '06:00' }, null, null, null, null, null]
+  },
+  { name: '오건우', role: 'PT20', empNo: 'DEMO024', days: ['OFF', 'OFF', '18:30', 'OFF', 'OFF', '07:30', 'OFF'] }
+], '2026. 12. 14 ~ 2026. 12. 20');
+const stale = S.parseWWSTable(STALE, { year: 2026 });
+const SS = {};
+stale.staff.forEach((s) => { SS[s.name] = s; });
+ok('주차 인식 12/14', stale.weekStart === '2026-12-14', stale.weekStart);
+ok('잔여값 무시 — 상세 블록대로', (stale.shifts['김하늘'] || []).join(',') === 'open6,open6,off,off,off,off,off',
+  (stale.shifts['김하늘'] || []).join(','));
+ok('잔여값 무시 — 주간 시간 12시간', SS['김하늘'].targetHours === 12, SS['김하늘'].targetHours);
+ok('요일 칸이 맞는 줄은 빈 날만 요일 칸으로', (stale.shifts['이도윤'] || []).join(',') === 'open,off,off,close,off,off,open',
+  (stale.shifts['이도윤'] || []).join(','));
+ok('11:00–18:00 → middle6 (6시간)', (stale.shifts['문채원'] || [])[1] === 'middle6' && SS['문채원'].targetHours === 6,
+  (stale.shifts['문채원'] || []).join(',') + ' / ' + SS['문채원'].targetHours + 'h');
+ok('상세 블록이 아예 없는 줄은 요일 칸으로', (stale.shifts['오건우'] || []).join(',') === 'off,off,close4,off,off,open,off',
+  (stale.shifts['오건우'] || []).join(','));
+
 /* ================= 2. 붙여넣기 ================= */
 console.log('— 붙여넣기 파서');
 const pasteTab = [

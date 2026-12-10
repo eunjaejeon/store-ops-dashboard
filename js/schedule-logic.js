@@ -1951,6 +1951,26 @@
     return out;
   };
 
+  /* 상세 블록(출근)과 요일 칸이 같은 날 같은 시각을 가리키는지 센다.
+     요일 칸에 시각이 있는데 상세와 다르거나 상세가 비어 있으면 어긋난 것이다
+     (지난 주 잔여값). 어긋난 날이 맞은 날보다 많으면 그 줄의 요일 칸은 쓰지 않는다. */
+  function rowCellsTrustDetail(row, cols) {
+    var agree = 0, disagree = 0, detailDays = 0, cellDays = 0;
+    for (var i = 0; i < 7; i++) {
+      var b = cols.detail + i * 5;
+      var ds = cellMinutes(row[b]);                       // 상세 출근 시각
+      var cs = cols.days.length ? cellMinutes(row[cols.days[i]]) : null;  // 요일 칸 시각
+      if (ds != null) detailDays++;
+      if (cs != null) cellDays++;
+      if (ds != null && cs != null) { if (ds === cs) agree++; else disagree++; }
+      else if (cs != null) disagree++;                    // 요일 칸만 시각이 있음 — 잔여값
+    }
+    if (!detailDays) return true;            // 상세를 아예 안 적은 줄 — 요일 칸이 근거
+    if (!cellDays) return true;              // 요일 칸에 시각이 없으면 비교할 것이 없다
+    if (detailDays < cellDays) return true;  // 요일 칸이 더 많은 줄 — 요일 칸이 근거
+    return agree >= disagree;                // 상세가 더 많거나 같으면 어긋난 줄은 잔여값
+  }
+
   function detailHours(row, b) {
     var h = cellMinutes(row[b + 4]);
     if (h != null && h > 0) return h / 60;
@@ -2032,13 +2052,20 @@
 
       var fixedText = String(cols.fixed >= 0 && row2[cols.fixed] != null ? row2[cols.fixed] : '').trim();
       var cond = S.parseConditionText(fixedText);
+      /* 요일 칸(월~일)을 믿을 수 있는지 — 상세 블록과 요일 칸이 서로 맞으면
+         상세가 비어 있는 날만 요일 칸으로 채운다. 많이 어긋나면 그 줄의 요일 칸은
+         지난 주 잔여값이므로 쓰지 않는다 (상세가 비면 그날은 근무 없음). */
+      var trustCells = cols.detail < 0 ? true : rowCellsTrustDetail(row2, cols);
       var shifts = [], hours = 0;
       for (var i = 0; i < 7; i++) {
         var raw = cols.days.length ? row2[cols.days[i]] : '';
         var b = cols.detail >= 0 ? cols.detail + i * 5 : -1;
         var kind = b >= 0 ? row2[b + 3] : '';
         var dh = b >= 0 ? detailHours(row2, b) : 0;
-        var id = S.parseShiftCell(b >= 0 ? row2[b] : '', { hours: dh, kind: kind, fallback: raw });
+        var id = S.parseShiftCell(b >= 0 ? row2[b] : '', {
+          hours: dh, kind: kind, fallback: trustCells ? raw : ''
+        });
+        if (!id && b >= 0 && !trustCells && cellMinutes(row2[b]) == null) id = 'off';
         shifts.push(id || '');
         if (!S.isOff(id)) hours += S.hours(id);
       }

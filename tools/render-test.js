@@ -126,8 +126,9 @@ waitReady().then(() => {
   check('3주 연속 둔화', qa('#moversFade .mover').length >= 1, qa('#moversFade .mover').length);
 
   // 스케줄
-  check('스케줄 표 직원 행', qa('#schedTable tbody tr').length === 41, qa('#schedTable tbody tr').length);
-  check('스케줄 셀', qa('#schedTable button.cell').length === 41 * 7, qa('#schedTable button.cell').length);
+  const rosterN = (window.MS && window.MS.STAFF ? window.MS.STAFF.length : 41);
+  check('스케줄 표 직원 행', qa('#schedTable tbody tr').length === rosterN, qa('#schedTable tbody tr').length + '/' + rosterN);
+  check('스케줄 셀', qa('#schedTable button.cell').length === rosterN * 7, qa('#schedTable button.cell').length);
   check('경고 패널', !!q('#schedAlert .alert'), q('#schedAlert').textContent.slice(0, 40));
   check('마오 경고 표시', /마오/.test(q('#schedAlert').textContent));
   check('일별 카드 7개', qa('#dayStrip .day-card').length === 7);
@@ -139,8 +140,9 @@ waitReady().then(() => {
   check('표 하단 목표·인시매상고 행', /인시매상고/.test(q('#schedTable tfoot').textContent) &&
     /제외 인시/.test(q('#schedTable tfoot').textContent));
   check('KPI에 인시매상고', /인시매상고/.test(q('#schedKpi').textContent) && !!q('#kpiHourlyV'));
-  check('직원 설정 행', qa('#staffTable tbody tr').length === 41);
-  check('시프트 템플릿', qa('#tplList .tpl-row[data-id]').length === 10, qa('#tplList .tpl-row[data-id]').length);
+  check('직원 설정 행', qa('#staffTable tbody tr').length === rosterN, qa('#staffTable tbody tr').length + '/' + rosterN);
+  const tplN = (window.MS && window.MS.TEMPLATES ? window.MS.TEMPLATES.length : 10);
+  check('시프트 템플릿', qa('#tplList .tpl-row[data-id]').length === tplN, qa('#tplList .tpl-row[data-id]').length + '/' + tplN);
   const sptRow = q('#tplList .tpl-row[data-id="spt4"]');
   const sptVals = sptRow ? Array.from(sptRow.querySelectorAll('input')).map((i) => i.value) : [];
   check('오전 4시간 템플릿(09:00–13:30 · 30분 · 4h)', sptVals[1] === '09:00' && sptVals[2] === '13:30' &&

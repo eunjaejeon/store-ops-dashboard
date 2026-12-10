@@ -19,6 +19,7 @@
     { id: 'late9', name: '09시 오픈', start: '09:00', end: '18:00', brk: 60 },
     { id: 'spt4', name: '오전 4시간', short: '오전4', start: '09:00', end: '13:30', brk: 30 },
     { id: 'middle', name: '미들', start: '11:00', end: '20:30', brk: 90 },
+    { id: 'middle6', name: '미들 6시간', start: '11:00', end: '18:00', brk: 60 },
     { id: 'close', name: '마감', start: '13:30', end: '23:00', brk: 90 },
     { id: 'close6', name: '마감 6시간', start: '16:00', end: '23:00', brk: 60 },
     { id: 'close4', name: '마감 4시간', start: '18:30', end: '23:00', brk: 30 },
